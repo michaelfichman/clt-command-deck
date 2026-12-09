@@ -11,9 +11,9 @@ const lmMin=v=>(v==null||isNaN(v))?'—':(Math.round(v*10)/10).toLocaleString()+
 const lmSpd=v=>(v==null||isNaN(v))?'—':Math.round(v).toLocaleString()+' min';
 const lmPctF=v=>(v==null||isNaN(v))?'—':(v*100).toFixed(0)+'%';
 const lmMoney=v=>'$'+Math.round(v||0).toLocaleString();
-/* PAY IS HIDDEN (D-5). Pay after the reorg is undecided and the old math paid the wrong people, so every
-   pay figure on the phone and the owner preview sits behind this one switch. It must be a literal true:
-   an endpoint from before D1 sends no flag, and hides pay too. The figures stay computed in M.comp. */
+/* PAY (Michael 11/4, 12/9): LM 10%; AM 20% on a deal signed from 10/30/2026, 10% on earlier ones; one rate per deal, each person their own. Every pay figure on
+   the phone and the owner preview still sits behind this one switch, the endpoint's kill switch. It must be a literal true: an endpoint
+   from before D1 sends no flag, and hides pay too. The figures are computed in M.comp, at each deal's own rate. */
 const lmPayOn=M=>!!M&&M.payPlanSet===true;
 const LM_NOPAY='Pay plan not set';
 const lmNoPay=()=>'<div class="lm-coach lm-nopay"><div class="lm-d-h">YOUR MONEY</div><p><b>'+LM_NOPAY+'.</b> Earned, Earmarked, Projected and Potential come back once Michael sets the plan.</p></div>';
@@ -82,19 +82,20 @@ if(rc.never.length)h+='<div class="lm-reach-never"><span>Attempted, never connec
 h+='<div class="lm-reach-never">Reach depends on lead mix (inbound answers; cold lists screen calls) and young leads connect late — diagnose, don\'t race it.</div></div>';return h;}
 function lmHome(M,person,lens,team){const role=lmRole(M),am=role==='AM',R=lmTabsNow(M),count=lmBoardCount(R.board,role,person),nav=(l,to,cls)=>'<button class="lm-deals-btn'+(cls?' '+cls:'')+'" onclick="lmGo('+lmJsq(person)+','+lmJsq(lens)+','+lmJsq(to)+')">'+l+' →</button>';
   let h='<div class="lm-head"><div><p class="eyebrow">Scoreboard</p><h1>'+person+'</h1></div>'+lmPicker(person,team)+'</div><div class="lm-clockbar">this device&rsquo;s clock → <span id="lm-clock">'+lmNowLbl()+'</span></div>'+lmComp(M,person,lens);
-  if(am)h+=lmDayStrip(M,person,R);
+  h+=lmDayStrip(M,person,R,role);
   h+='<div class="sec-h"><h2>Scorecard</h2><span class="tag">'+lmScoreTag(R,'tap a tile')+'</span></div><section class="lm-tiles">'+lmTilesNow(R,person,role).map(id=>lmListTile(M,person,lens,R,id)).join('')+'</section>';
-  /* the lens, the streak and the pace of the day are all about dials, and an AM gets no dial coaching */
-  if(!am)h+='<div class="sec-h lm-sec2"><h2>Activity</h2><span class="tag">'+LM_LBL[lens]+' · tap a tile</span></div>'+lmLensBar(person,lens)+'<section class="lm-hero">'+lmStreakHL(M,lens)+lmPaceDay(M)+'</section><section class="lm-tiles">'+LM_ACTIVITY_TILES.map(k=>lmTile(M,person,lens,lmTileDef(k))).join('')+'</section>';
-  h+=lmTasksBtn(M,person,lens)+nav('💰 Make More Money — your '+(lmPayOn(M)?'earning ':'')+'levers','focus','focusbtn');
+  /* the lens, the streak and the pace of the day: the same section on both phones (Michael 12/9: the same setup for each role) */
+  h+='<div class="sec-h lm-sec2"><h2>Activity</h2><span class="tag">'+LM_LBL[lens]+' · tap a tile</span></div>'+lmLensBar(person,lens)+'<section class="lm-hero">'+lmStreakHL(M,lens)+lmPaceDay(M)+'</section><section class="lm-tiles">'+LM_ACTIVITY_TILES.map(k=>lmTile(M,person,lens,lmTileDef(k))).join('')+'</section>';
+  h+=lmTasksBtn(M,person,lens)+nav('💰 Make More Money — your levers','focus','focusbtn');
   h+=nav('⊞ Deals &amp; Pipeline — '+(count===LM_SOURCE_STALE?count:count+(count===1?' deal':' deals'))+(lmPayOn(M)?' — '+lmMoney(M.comp.totalOpportunity)+' in play':''),'deals');
-  if(am)h+=nav('⊟ My book','book');
+  if(am)h+=nav('⊟ My book','book');   /* JB1 and JB2 are the AM's own-book KPIs; the routine writes no LM twin of them */
   return h;}
-function lmDetail(M,person,lens,key){if(lmGated(M,key))return lmNotHere(person,lens);const t=lmTileDef(key),lm=M.lenses[lens][key],nh=lmNoHist(M,key),g=nh?null:lm.game;let h='<button class="lm-back" onclick="lmGo(\''+person+'\',\''+lens+'\',\'\')">‹ Scoreboard</button><div class="lm-head"><div><p class="eyebrow">'+(lens==='today'?lmRel(lm.anchorDate):LM_LBL[lens])+'</p><h1>'+t.label+'</h1></div>'+lmLensBar(person,lens,key)+'</div><div class="lm-big '+(nh?'lm-none':lmPaceCls(lm.paceState))+'">'+LM_FMT[t.fmt](lm.current)+'</div><div class="lm-cmp">'+(nh?LM_NOHIST_TXT:lmDeltaOf(lm,t.low)+' vs '+LM_PRIOR[lens]+' ('+(lm.comparisonEst?'~':'')+LM_FMT[t.fmt](lm.comparison)+(lm.comparisonEst?' pace':'')+')')+'</div>'+(nh?'':lmBars(lm,t))+(LM_CALLKEYS[key]?lmCallLadder(M,lens,key):'')+(key==='speed'?'<p class="lm-cap">'+LM_SPEED_CAP+'</p>':'')+(key==='reached'?lmReachPanel(M,lens):'');if(g){h+='<div class="lm-gcards">';if(g.streak)h+='<div class="lm-gc"><div class="lm-gl">Streak</div><div class="lm-gv">'+g.streak.current+'</div><div class="lm-gs">best '+g.streak.best+' '+LM_UNIT[lens]+'s</div></div>';if(g.pr&&g.pr.best)h+='<div class="lm-gc"><div class="lm-gl">Personal record</div><div class="lm-gv">'+LM_FMT[t.fmt](g.pr.best.value)+'</div><div class="lm-gs">'+g.pr.best.label+(g.pr.toTie?' · '+LM_FMT[t.fmt](g.pr.toTie)+' to tie':(g.pr.isRecord?' · NEW 🎉':''))+'</div></div>';if(g.paceToBeat&&g.paceToBeat.remaining!=null&&g.paceToBeat.daysLeft>0){const b=g.paceToBeat;h+='<div class="lm-gc"><div class="lm-gl">Pace to beat '+b.basis+'</div>'+(b.lower?'<div class="lm-gv">'+LM_FMT[t.fmt](b.target)+'</div><div class="lm-gs">'+(b.alreadyBeat?'under it':LM_FMT[t.fmt](b.remaining)+' to cut')+' · '+b.daysLeft+'d left</div>':'<div class="lm-gv">'+(Math.round(b.perDayNeeded*10)/10)+'/day</div><div class="lm-gs">'+LM_FMT[t.fmt](b.remaining)+' over '+b.daysLeft+'d</div>')+'</div>';}h+='</div>';}h+='<div class="card chart-card"><h3>'+t.label+' · '+LM_LBL[lens]+'</h3><p class="sub">'+(RATIO2[key]?'two lines = the counts behind the % (e.g. showed vs booked)':'solid = you · dashed = your avg'+(g&&g.bars&&g.bars.target!=null?' · dotted = target':''))+'</p><div class="chart-wrap" onclick="lmFsOpen()"><canvas id="lmchart"></canvas><span class="chart-expand">⤢ tap to expand</span></div></div><div class="lm-diag"><div class="lm-d-h">READOUT</div>'+(nh?['AM credit on these rows is new, so this counts your rows and compares them to nothing yet.']:lmDiag(lm,t,lens)).map(x=>'<p>'+x+'</p>').join('')+'</div>';h+=lmCoachBlock(M,key)+lmRecList(M,key,lens);return h;}
+function lmDetail(M,person,lens,key){const t=lmTileDef(key),lm=M.lenses[lens][key],nh=lmNoHist(M,key),g=nh?null:lm.game;let h='<button class="lm-back" onclick="lmGo(\''+person+'\',\''+lens+'\',\'\')">‹ Scoreboard</button><div class="lm-head"><div><p class="eyebrow">'+(lens==='today'?lmRel(lm.anchorDate):LM_LBL[lens])+'</p><h1>'+t.label+'</h1></div>'+lmLensBar(person,lens,key)+'</div><div class="lm-big '+(nh?'lm-none':lmPaceCls(lm.paceState))+'">'+LM_FMT[t.fmt](lm.current)+'</div><div class="lm-cmp">'+(nh?LM_NOHIST_TXT:lmDeltaOf(lm,t.low)+' vs '+LM_PRIOR[lens]+' ('+(lm.comparisonEst?'~':'')+LM_FMT[t.fmt](lm.comparison)+(lm.comparisonEst?' pace':'')+')')+'</div>'+(nh?'':lmBars(lm,t))+(LM_CALLKEYS[key]?lmCallLadder(M,lens,key):'')+(key==='speed'?'<p class="lm-cap">'+LM_SPEED_CAP+'</p>':'')+(key==='reached'?lmReachPanel(M,lens):'');if(g){h+='<div class="lm-gcards">';if(g.streak)h+='<div class="lm-gc"><div class="lm-gl">Streak</div><div class="lm-gv">'+g.streak.current+'</div><div class="lm-gs">best '+g.streak.best+' '+LM_UNIT[lens]+'s</div></div>';if(g.pr&&g.pr.best)h+='<div class="lm-gc"><div class="lm-gl">Personal record</div><div class="lm-gv">'+LM_FMT[t.fmt](g.pr.best.value)+'</div><div class="lm-gs">'+g.pr.best.label+(g.pr.toTie?' · '+LM_FMT[t.fmt](g.pr.toTie)+' to tie':(g.pr.isRecord?' · NEW 🎉':''))+'</div></div>';if(g.paceToBeat&&g.paceToBeat.remaining!=null&&g.paceToBeat.daysLeft>0){const b=g.paceToBeat;h+='<div class="lm-gc"><div class="lm-gl">Pace to beat '+b.basis+'</div>'+(b.lower?'<div class="lm-gv">'+LM_FMT[t.fmt](b.target)+'</div><div class="lm-gs">'+(b.alreadyBeat?'under it':LM_FMT[t.fmt](b.remaining)+' to cut')+' · '+b.daysLeft+'d left</div>':'<div class="lm-gv">'+(Math.round(b.perDayNeeded*10)/10)+'/day</div><div class="lm-gs">'+LM_FMT[t.fmt](b.remaining)+' over '+b.daysLeft+'d</div>')+'</div>';}h+='</div>';}h+='<div class="card chart-card"><h3>'+t.label+' · '+LM_LBL[lens]+'</h3><p class="sub">'+(RATIO2[key]?'two lines = the counts behind the % (e.g. showed vs booked)':'solid = you · dashed = your avg'+(g&&g.bars&&g.bars.target!=null?' · dotted = target':''))+'</p><div class="chart-wrap" onclick="lmFsOpen()"><canvas id="lmchart"></canvas><span class="chart-expand">⤢ tap to expand</span></div></div><div class="lm-diag"><div class="lm-d-h">READOUT</div>'+(nh?['AM credit on these rows is new, so this counts your rows and compares them to nothing yet.']:lmDiag(lm,t,lens)).map(x=>'<p>'+x+'</p>').join('')+'</div>';h+=lmCoachBlock(M,key)+lmRecList(M,key,lens);return h;}
 /* ── records, dual-line ratios, coaching, deals view ── */
 /* `as`: the role a record must carry to sit under its tile, so a list always matches the count ('deal' = M.dealRole) */
 function inWin(d,w){return !!(d&&d.getTime()>=w.start.getTime()&&d.getTime()<=w.end.getTime());}
-function lmWin(M,key,lens){const lm=M.lenses[lens][key],a=(lens==='today'&&lm&&lm.anchorDate)?LMEngine.eod(lm.anchorDate):M.asOf;return LMEngine.lensWindow(a,lens);}
+/* a record list's window, never before the person's own start (12/9): the same floor the engine puts under every count */
+function lmWin(M,key,lens){const lm=M.lenses[lens][key],a=(lens==='today'&&lm&&lm.anchorDate)?LMEngine.eod(lm.anchorDate):M.asOf,w=LMEngine.lensWindow(a,lens),st=M.startDate;return st&&w.start<st?{start:st,end:w.end}:w;}
 const RECF={
   leads:{r:'leads',d:r=>r.date,det:r=>r.source||''},
   apptsBooked:{r:'appts',as:'LM',f:r=>/confirmed/i.test(r.outcome),d:r=>r.conf,det:r=>r.property||''},
@@ -148,7 +149,7 @@ function lmCoach(M,key){
     offersMade:'An offer out becomes a deal once it goes Under Contract.',
     contractsSigned:'A signed contract is a deal pending close.'
   };
-  /* role LM: Andrew's coach lines name no offer, no contract and no dollar, with the pay switch on or off. His job ends at the walkthrough */
+  /* Andrew's dial lines (Michael 12/9: one setup for both roles, so these read on either phone) */
   const C={
     calls:'Dials feed everything downstream. At your '+P(l2a)+' Lead→Appt rate, ~'+(l2a?Math.round(1/l2a):'—')+' leads worked ≈ 1 appt. The queue sets the dials, not a fixed number a day.',
     conversations:L.conversations,
@@ -163,8 +164,7 @@ function lmCoach(M,key){
     speed:N.speed,
     leadToAppt:'Booking rate sets appt volume. Every lead worked raises your chance at the next walkthrough.'
   };
-  if(lmRole(M)==='LM')return C[key]||'';
-  return (!lmPayOn(M)&&N[key])||L[key]||'';
+  return (!lmPayOn(M)&&(N[key]||C[key]))||L[key]||'';
 }
 function lmCoachBlock(M,key){const x=lmCoach(M,key);return x?'<div class="lm-coach"><div class="lm-d-h">COACH — what moves the number</div><p>'+x+'</p></div>':'';}
 function lmDealList(title,deals,noPay){if(!deals||!deals.length)return '';return '<div class="lm-reclist"><div class="lm-rec-h">'+title+' ('+deals.length+')</div>'+deals.map(d=>{
@@ -185,7 +185,9 @@ function lmOfferList(title,offers,noPay){if(!offers||!offers.length)return '';re
 const LM_EARN_ORDER=['potential','projected','earmarked','earned'];
 function lmEarnView(M,person,lens,bucket){
   if(!lmPayOn(M))return '<button class="lm-back" onclick="lmGo(\''+person+'\',\''+lens+'\',\'\')">‹ Scoreboard</button>'+lmNoPay();
-  const c=M.comp,sp=lmPctF(c.split||0.1);
+  const c=M.comp,rs=[],seen={};[c.earnedDeals,c.earmarkedDeals,c.projectedDeals,c.openOffers].forEach(a=>(a||[]).forEach(d=>{const r=d.rate!=null?d.rate:c.split;if(r!=null&&!seen[r]){seen[r]=1;rs.push(r);}}));
+  /* each deal pays at its own rate (12/9): one rate reads as itself, two read as both */
+  const sp=(rs.length?rs:[c.split||0.1]).sort((a,b)=>a-b).map(lmPctF).join(' or ');
   const cfg={
     earned:{label:'Earned',cls:'gr',val:c.earned,deals:c.earnedDeals,kind:'deal',sub:'Closed deals — money in hand. Your '+sp+' of each closed wholesale fee.',empty:'No closed deals yet. Earmarked deals land here the day they close.'},
     earmarked:{label:'Earmarked',cls:'br',val:c.earmarked,deals:c.earmarkedDeals,kind:'deal',sub:'Signed AND under contract on the dispo side — a buyer is locked. This banks at close.',empty:'Nothing under contract yet. Projected deals move here once a buyer goes Under Contract.'},
@@ -205,17 +207,16 @@ function lmEarnView(M,person,lens,bucket){
 /* The board is the AM's deal list. While it is not current his page would hold no deal name at all, so the rows the engine already
    has stand in, under their own label. They are comp()'s, which keeps LM rows: his LM credit, not his AM deals, and the label says so. */
 function lmNoBoardLists(c){const l=lmDealList('Under contract',c.earmarkedDeals,1)+lmDealList('Signed — pre-contract',c.projectedDeals,1)+lmOfferList('Offers out',c.openOffers,1)+lmDealList('Closed',c.earnedDeals,1);
-  return l?'<div class="sec-h lm-sec2"><h2>Your LM deals</h2><span class="tag">from the Contracts and Offers tabs, not the board</span></div>'+l:'';}
+  return l?'<div class="sec-h lm-sec2"><h2>Your paid deals</h2><span class="tag">from the Contracts and Offers tabs, not the board</span></div>'+l:'';}
 function lmDealsView(M,person,lens){
   const c=M.comp,L=M.lenses[lens],pay=lmPayOn(M),am=lmRole(M)==='AM',R=lmTabsNow(M);
-  /* an AM's row by the AM tag; his Leads and Booked would count LM rows he no longer has. Role LM stops at Showed */
-  const funnel=am?[['Offers Made',L.offersMade.current],['Contracts',L.contractsSigned.current]]:[['Leads',L.leads.current],['Appts Booked',L.apptsBooked.current],['Showed',L.apptsShowed.current]];
+  /* the whole funnel on both phones (12/9). Offers and contracts count by the deal role's tag, the rest by the LM's: the engine's counts */
+  const funnel=[['Leads',L.leads.current],['Appts Booked',L.apptsBooked.current],['Showed',L.apptsShowed.current],['Offers Made',L.offersMade.current],['Contracts',L.contractsSigned.current]];
   let h='<button class="lm-back" onclick="lmGo(\''+person+'\',\''+lens+'\',\'\')">‹ Scoreboard</button>';
   h+='<div class="lm-head"><div><p class="eyebrow">Deals &amp; Pipeline</p><h1>'+(pay?'Funnel &amp; Money':'Your deals')+'</h1></div>'+lmLensBar(person,lens,'deals')+'</div>';
   h+=lmComp(M,person,lens);
-  if(am)h+=lmDayStrip(M,person,R)+lmAmDeals(M,person,R);
+  h+=lmDayStrip(M,person,R,lmRole(M))+lmRoleDeals(M,person,R,lmRole(M));
   h+='<div class="sec-h lm-sec2"><h2>Funnel</h2><span class="tag">'+LM_LBL[lens]+'</span></div><div class="lm-funnel">'+funnel.map(f=>'<div class="lm-frow"><span class="lm-fl">'+f[0]+'</span><span class="lm-fv">'+lmNum(f[1])+'</span></div>').join('')+'</div>'+lmTeamLag(M);
-  if(!am)return h+lmWithList(person,R);
   if(!pay)return R.board.ok?h:h+lmNoBoardLists(c);
   h+=lmDealList('Under contract — earmarked',c.earmarkedDeals)+lmDealList('Projected — pre-contract',c.projectedDeals)+lmOfferList('Offers out — potential',c.openOffers);
   if(c.earnedDeals.length)h+=lmDealList('Closed — earned',c.earnedDeals);
@@ -281,8 +282,11 @@ function lmLevers(f,M){
 }
 function lmFocusView(M,person,lens){
   const back=lmBack(person,lmLensSafe(lens));
-  /* no plan: the same levers from Role Scorecard, with no dollar anywhere. Every line below this is a dollar figure */
-  if(!lmPayOn(M))return back+lmRoleLevers(M,person);
+  /* the role's levers from Role Scorecard, pay on or off (12/9). The dollar levers (lmFocusPayView) price the LM funnel at one split,
+     which is neither role's rate any more, so no route opens them until Michael rules on a per-role dollar version. */
+  return back+lmRoleLevers(M,person);}
+function lmFocusPayView(M,person,lens){
+  const back=lmBack(person,lmLensSafe(lens));
   const f=lmFocus(M),first=String(person||'').split(' ')[0]||'You';
   const pay=(l,v)=>'<div class="lm-pay"><span>'+l+'</span><b>'+lmMoney(v)+'</b></div>';
   const CLOSE_DAYS=45;
@@ -330,7 +334,8 @@ function lmFsDraw(lens){if(!LM_FS_CTX)return;const M=LM_FS_CTX.M,metric=LM_FS_CT
 }
 function lmFsOpen(){if(!LM_FS_CTX)return;var host=document.getElementById('lm-fs');if(!host){host=document.createElement('div');host.id='lm-fs';host.className='lm-fs';document.body.appendChild(host);}try{document.documentElement.classList.add('lm-fs-on');}catch(e){}lmFsDraw(LM_FS_CTX.lens||'week');}
 function lmChartMount(cv,M,lens,metric,host){var mk=host.mk,css=host.css;try{
-  if(lmIsView(metric)||lmGated(M,metric)||!M.lenses[lens]||!Object.prototype.hasOwnProperty.call(M.lenses[lens],metric))return;
+  if(lmKpiId(metric))return lmScoreChart(cv,M,metric,host);
+  if(lmIsView(metric)||!M.lenses[lens]||!Object.prototype.hasOwnProperty.call(M.lenses[lens],metric))return;
   const lm=M.lenses[lens][metric],t=lmTileDef(metric),g=lm.game,gl=css('--glow'),amb=css('--amber'),grn=css('--green'),labels=lm.trend.map(x=>x.label);
   if(cv==='lmchart')LM_FS_CTX={M:M,metric:metric,lens:lens};   // stash for the tap-to-fullscreen view
   const big=cv==='lmfschart', fs=big?13:9, pr=big?4:3;
@@ -429,6 +434,9 @@ function lmScoreRead(tab,now){const out={ok:false,why:'tab missing',asOf:'',late
   rows.forEach(x=>{if(x.date>out.asOf)out.asOf=x.date;out.ids[lmNameKey(x.r.Person)+'|'+x.id]=1;});   // ids: every KPI a run has written, on a stale tab too
   if(out.asOf<lmStaleFloor(now)){out.why='stale';return out;}
   rows.forEach(x=>{const k=lmNameKey(x.r.Person)+'|'+x.id,was=out.latest[k];if(!was||x.date>=was.date)out.latest[k]=x;});
+  /* hist: every dated row per person|KPI, one per date (the last written wins), oldest first, for the tile's chart */
+  const H=Object.create(null);rows.forEach(x=>{const k=lmNameKey(x.r.Person)+'|'+x.id;(H[k]=H[k]||Object.create(null))[x.date]=x;});
+  out.hist=Object.create(null);Object.keys(H).forEach(k=>{out.hist[k]=Object.keys(H[k]).sort().map(d=>H[k][d]);});
   out.ok=true;out.why='';return out;}
 
 /* One KPI for one person, ids in either case. stale:true whenever the number cannot be trusted: then .value, .n,
@@ -471,24 +479,21 @@ function lmRoleTabs(src,now){const s=src||{},tabs=s.tabs||{},t=now||new Date();r
    nightly reads their keys; the LM keeps two of them, Dials and Conversations, which follow the lens.
    Colour comes only from Target Status. Vs Last Week is the KPI's value 7 days back and never colours: the lower-is-better list
    leaves out A2-A5 and A9, so a good drop there would read red. Rates are fractions (0.85), the deck's own convention.
-   Andrew's phone carries no offer, no contract and no dollar: those tiles are gone, saved links to them land on lmNotHere, his
-   lists show a stage number only, and Role Scorecard text with those words is dropped before it prints (lmKpiText).
-   P0d, Michael's KPI ruling: three of his tiles are counts with those words in their names, New Lead Offers, Follow-Up Offers and
-   Contracts Signed. The sheet's Label is dropped like any other, and the name comes from LM_KPI, which holds no figure. No number of ours.
-   A task's words stand, because they are his work and real rows use them in plain English (an agent's contract ending), but a
-   dollar figure in one is masked (lmTaskClean). Whether the words go too is Michael's call: apps-script/README.md §5.
-   On the wire, Deal Board carries no Value, and an LM-only row carries its Stage as the number alone (scopeByRole_). His
-   payload still holds Offers, Contracts and his LM fees, and his Task text whole, which the engine's comp() and the nightly read. */
+   ONE SETUP FOR BOTH ROLES (Michael 12/9: "Him and Jordan have the exact same setup with the same visibility, just for their specific
+   role"). Every screen, strip, list, click-through and chart is on both phones, each over the deals of that person's role: offers,
+   contracts, stage names and fees on Andrew's own deals read exactly as Jordan's read on his. What still differs is the data, never the
+   screen: each payload holds only that person's rows, their own pay rate per deal, and no other person's share (Code-LM.gs).
+   My book stays the AM's: JB1 and JB2 are AM KPIs with no LM twin on Role Scorecard. Deal Board carries no Value on the wire. */
 const lmRole=M=>M&&M.dealRole==='AM'?'AM':'LM';
 /* a Team Role cell's lane: 'AM, LM' is AM, the way dealRole reads it; 'Owner, DM' is Owner; Partner has none */
 const lmLaneOf=c=>{const s=String(c==null?'':c);return /\bAM\b/i.test(s)?'AM':/\bLM\b/i.test(s)?'LM':/\bOwner\b/i.test(s)?'Owner':'';};
 const lmTabsNow=M=>lmRoleTabs(M&&M.roleSrc,new Date());   // at render: stale depends on the clock, and the app stays open
-/* M.startDate is the viewer's own: Team Start Date, else their first activity. */
+/* M.startDate is the viewer's own: Team Start Date (the engine reads it, lm-engine startOf), else their first activity. */
 function lmStartOf(tabs,person){const want=lmNameKey(person),team=lmTabObjs(tabs.Team).find(r=>lmNameKey(r.Name)===want),day=team?lmSheetDay(team['Start Date']):'';
   if(day)return new Date(+day.slice(0,4),+day.slice(5,7)-1,+day.slice(8,10));
   let first=null;lmTabObjs(tabs.Calls).forEach(r=>{if(lmNameKey(r.User)!==want)return;const d=LMEngine.parseDate(r.Date);if(d&&(!first||d<first))first=d;});return first;}
 /* The host's one call after buildModel. It keeps the raw tabs and not a parsed copy, for the same reason as lmTabsNow. */
-function lmRoleAttach(M,p){if(!M)return M;const s=p||{},t=s.tabs||{};M.roleSrc={tabs:{'Role Scorecard':t['Role Scorecard'],'Deal Board':t['Deal Board']},dealBoardAsOf:s.dealBoardAsOf};M.startDate=lmStartOf(t,M.person);M.teamNotRead=+s.teamNotRead||0;return M;}
+function lmRoleAttach(M,p){if(!M)return M;const s=p||{},t=s.tabs||{};M.roleSrc={tabs:{'Role Scorecard':t['Role Scorecard'],'Deal Board':t['Deal Board']},dealBoardAsOf:s.dealBoardAsOf};M.startDate=M.startDate||lmStartOf(t,M.person);M.teamNotRead=+s.teamNotRead||0;return M;}
 /* A booking on a brand-new lead no run has read keeps its tag for the day of the stamp (Michael 11/3). What still fails closed is a deal the last run had a row of and did not
    read (skipped, or a deal with only a Dispositions card), and everything unread once the stamp is a day old, so nothing says the next run will. The endpoint counts those,
    and this says so where the count would show. No id and no figure of ours, on either phone. */
@@ -536,11 +541,7 @@ const LM_NEW_TILES={A11:1,A12:1,A13:1,J11:1,J12:1,J13:1,M8:1,M9:1,M10:1};
 const lmTilesNow=(R,person,role)=>LM_SCORE_TILES[role].filter(id=>LM_NEW_TILES[id]!==1||R.score.ids[lmNameKey(person)+'|'+id]===1);
 const LM_BOOK_TILES=['JB1','JB2'];
 const LM_SPEED_CAP='first touch, calls + texts, clock minutes';
-const LM_NOT_LM={offersMade:1,contractsSigned:1,apptToContract:1};
-const LM_LM_BAR=/offer|contract|\$/i;
-const lmGated=(M,k)=>lmRole(M)==='LM'&&LM_NOT_LM[k]===1;
 const lmBack=(person,lens,to)=>'<button class="lm-back" onclick="lmGo('+lmJsq(person)+','+lmJsq(lens)+','+lmJsq(to||'')+')">‹ '+(to==='book'?'My book':'Scoreboard')+'</button>';
-const lmNotHere=(person,lens)=>lmBack(person,lmLensSafe(lens))+'<div class="lm-coach"><div class="lm-d-h">NOT ON THIS PHONE</div><p>This number sits with the Acquisition Manager.</p></div>';
 const lmLensSafe=l=>LM_LENSES.some(x=>x[0]===l)?l:'week';
 const lmMD=day=>day?(+day.slice(5,7))+'/'+(+day.slice(8,10)):'';
 const lmKpiNum=v=>(Math.round(v*10)/10).toLocaleString();
@@ -553,7 +554,7 @@ function lmWhyWords(k){const w=k.why;return w==='stale'?(k.tabAsOf?'last run '+l
 /* [tile class, words]. Nothing measured tonight gets its status word and no colour: a green tile needs a number under it. */
 function lmKpiStatus(k){if(k.stale)return ['lm-stale',lmWhyWords(k)];if(k.id==='J5')return ['lm-none','target not set'];const s=k.status.replace(/_/g,' ');return k.value==null?['lm-none',s]:s==='on track'?['lm-ahead',s]:s==='behind'?['lm-behind',s]:['lm-none',s];}
 /* the sheet's words, cleared for this viewer. A row behind the tab keeps its Note in lmKpi, and that Note can hold yesterday's number. */
-function lmKpiText(M,k){const ok=s=>lmRole(M)==='LM'&&LM_LM_BAR.test(s)?'':s,d=LM_KPI[k.id]||{};return {label:ok(k.label)||d.label||k.id,note:k.why==='row is behind the tab'?'':ok(k.note),source:ok(k.source)};}
+function lmKpiText(M,k){const d=LM_KPI[k.id]||{};return {label:k.label||d.label||k.id,note:k.why==='row is behind the tab'?'':k.note,source:k.source};}
 function lmScoreTile(M,person,lens,R,id){const d=LM_KPI[id],k=lmKpi(R.score,person,id),st=lmKpiStatus(k),tx=lmKpiText(M,k),bits=[];
   if(!k.stale){const tg=lmKpiTarget(k);if(tg!=null)bits.push('🎯 <b>'+lmKpiShow(tg,d.fmt)+'</b>');if(k.vsLastWeek!=null)bits.push('last wk <b>'+lmKpiShow(k.vsLastWeek,d.fmt)+'</b>');if(k.n!=null)bits.push('n <b>'+lmEsc(k.n)+'</b>');}
   return '<button class="lm-tile '+st[0]+'" onclick="lmGo('+lmJsq(person)+','+lmJsq(lens)+','+lmJsq('kpi-'+id)+')"><div class="lm-t-top"><span class="lm-t-lbl">'+lmEsc(tx.label)+'</span></div><div class="lm-t-val'+(k.stale?' stale':'')+'">'+(k.stale?LM_SOURCE_STALE:lmKpiShow(k.shown,d.fmt))+'</div><div class="lm-t-foot"><span>'+lmEsc(st[1])+'</span></div>'+(bits.length?'<div class="lm-t-bars">'+bits.join('<i>·</i>')+'</div>':'')+(tx.note?'<div class="lm-t-note">'+lmEsc(tx.note)+'</div>':'')+'</button>';}
@@ -568,42 +569,58 @@ function lmScoreDetail(M,person,lens,id){const d=LM_KPI[id],R=lmTabsNow(M),k=lmK
   const read=[];if(tx.note)read.push(lmEsc(tx.note));if(!k.stale&&k.n!=null)read.push('Based on <b>'+lmEsc(k.n)+'</b>.');if(tx.source&&typeof RAW!=='undefined')read.push('Source: '+lmEsc(tx.source)+'.');   /* the Source cell is an engineering reference (code paths): owner preview only */
   if(read.length)h+='<div class="lm-diag"><div class="lm-d-h">READOUT</div>'+read.map(x=>'<p>'+x+'</p>').join('')+'</div>';
   h+='<div class="lm-coach"><div class="lm-d-h">COACH — what moves the number</div><p>'+d.coach+'</p></div>';
+  h+=lmScoreChartCard(R.score,person,id,d);
+  /* the people behind the number: the first list the tile opens, inline, on the lens in use (12/9) */
+  const rl=(LM_KPI_GO[id]||[]).find(x=>RECF[x[1]]);if(rl)h+=lmRecList(M,rl[1],lmLensSafe(lens));
   if(id==='A1'){const s=M.lenses[lmLensSafe(lens)].speed;h+=go('Clock speed '+lmSpd(s.current)+' · '+LM_SPEED_CAP,'speed');}
-  if(id==='J3'||id==='J10')h+=go('Offers Made','offersMade')+go('Contracts','contractsSigned');
-  if(id==='J13')h+=go('Contracts','contractsSigned');
-  if(id==='J6')h+=go('Deals','deals');
+  (LM_KPI_GO[id]||[]).forEach(x=>{h+=go(x[0],x[1]);});
   return h;}
+/* Each scorecard tile opens the person's own lists behind it, the same way on both phones (12/9). The engine's lists count by the deal
+   role's tag: Andrew's offers and contracts are the ones he is the LM of, Jordan's the ones he is the AM of. */
+const LM_KPI_GO={A8:[['Appts Booked','apptsBooked'],['Appts Showed','apptsShowed']],A10:[['Lead→Appt','leadToAppt']],A11:[['Offers Made','offersMade']],A12:[['Offers Made','offersMade']],
+  A13:[['Contracts','contractsSigned'],['Deals','deals']],J3:[['Offers Made','offersMade'],['Contracts','contractsSigned']],J10:[['Offers Made','offersMade'],['Contracts','contractsSigned']],
+  J11:[['Offers Made','offersMade']],J12:[['Offers Made','offersMade']],J13:[['Contracts','contractsSigned'],['Deals','deals']],J6:[['Deals','deals']]};
+/* A KPI's history, the person's own rows: the last 30 dates the Role Scorecard tab holds for them, oldest first. Stale rows and rows
+   with no number are gaps, never 0. Target rides along per date so a target that changed reads as it was. */
+const LM_SCORE_HIST=30;
+function lmScoreHist(score,person,id){const k=lmNameKey(person)+'|'+lmCellTxt(id).toUpperCase(),rows=(score&&score.hist&&score.hist[k])||[];
+  return rows.slice(-LM_SCORE_HIST).map(x=>{const v=lmCellVal(x.r.Value),t=lmCellVal(x.r.Target),bad=lmCellOn(x.r.Stale)||lmCellTxt(x.r['Target Status']).toLowerCase()===LM_SOURCE_STALE;
+    return {date:x.date,value:!bad&&typeof v==='number'&&isFinite(v)?v:null,target:typeof t==='number'&&isFinite(t)?t:null};});}
+function lmScoreChartCard(score,person,id,d){const pts=lmScoreHist(score,person,id);if(!pts.some(p=>p.value!=null))return '';
+  return '<div class="card chart-card"><h3>'+lmEsc(d.label)+' · last '+pts.length+' run'+(pts.length===1?'':'s')+'</h3><p class="sub">solid = you'+(pts.some(p=>p.target!=null)?' · dotted = target':'')+'</p><div class="chart-wrap"><canvas id="lmchart"></canvas></div></div>';}
+function lmScoreChart(cv,M,metric,host){const id=lmKpiId(metric),d=LM_KPI[id];if(!d||d.role!==lmRole(M))return;
+  const pts=lmScoreHist(lmTabsNow(M).score,M.person,id);if(!pts.some(p=>p.value!=null))return;
+  const css=host.css,gl=css('--glow'),grn=css('--green'),sc=d.fmt==='pct'?100:1,r1=v=>v==null?null:Math.round(v*sc*10)/10,unit=d.fmt==='pct'?'%':d.fmt==='hrs'?'h':d.fmt==='usd'?'$':'count';
+  const ds=[{label:d.label,data:pts.map(p=>r1(p.value)),borderColor:gl,backgroundColor:'rgba(63,208,255,.12)',fill:true,tension:.3,pointRadius:3,borderWidth:2,spanGaps:true}];
+  if(pts.some(p=>p.target!=null))ds.push({label:'🎯 Target',data:pts.map(p=>r1(p.target)),borderColor:grn,borderDash:[2,3],pointRadius:0,borderWidth:1.4,fill:false,spanGaps:true});
+  host.mk(cv,{type:'line',data:{labels:pts.map(p=>lmMD(p.date)),datasets:ds},options:{plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:9},usePointStyle:true}}},scales:{x:{grid:{display:false},ticks:{font:{size:9},maxRotation:0,autoSkip:true}},y:{beginAtZero:true,grace:'18%',max:unit==='%'?100:undefined,title:{display:true,text:unit,font:{size:9}},ticks:{font:{size:9}}}},interaction:{intersect:false,mode:'index'},maintainAspectRatio:false}});}
 /* ── work lists: Deal Board, through lmBoardMine ── */
-/* the number at the front of a stage name. Andrew's lists stop at this: the words past it name offers and contracts */
+/* the number at the front of a stage name: the owner deck's pipeline groups by it */
 const lmStageNum=s=>{const m=String(s==null?'':s).match(/^\s*(\d+(?:\.\d+)?)/);return m?m[1]:'';};
 const lmDaysTxt=n=>n==null?'':typeof n!=='number'?lmEsc(n):n+(n===1?' day':' days');
 const lmByDays=(a,b)=>(+b.days||0)-(+a.days||0);
 const lmFirst=s=>String(s||'').trim().split(/\s+/)[0]||'';
-/* read-only for the LM: no link, no red, stage number + days. One list per AM, named from the AM column */
-function lmWithList(person,R){const none=(t,m)=>'<div class="lm-reclist"><div class="lm-rec-h">'+t+'</div><div class="lm-rec none">'+m+'</div></div>';
-  if(!R.board.ok)return none('With the AM',LM_SOURCE_STALE);
-  const rows=lmBoardMine(R.board,'LM',person);if(!rows.length)return none('With the AM','Nothing with the AM right now.');
-  const groups=Object.create(null),order=[];rows.forEach(r=>{const k=lmNameKey(r.am);if(!groups[k]){groups[k]=[];order.push(k);}groups[k].push(r);});
-  order.sort((a,b)=>groups[b].length-groups[a].length);
-  return order.map(k=>{const g=groups[k].sort(lmByDays),am=g[0].am,who=!am?'the AM':lmNameKey(am)===lmNameKey(person)?'you':lmFirst(am);
-    return '<div class="lm-reclist"><div class="lm-rec-h">With '+lmEsc(who)+' ('+g.length+')</div>'+g.map(r=>{const st=lmStageNum(r.stage),sub=[r.pipeline&&!/^acq/i.test(r.pipeline)?lmEsc(r.pipeline):'',st?'stage '+lmEsc(st):'',lmDaysTxt(r.days)].filter(Boolean).join(' · ');return '<div class="lm-rec"><div class="lm-rmain"><div class="lm-rn">'+lmEsc(r.lead)+'</div>'+(sub?'<div class="lm-rsub">'+sub+'</div>':'')+'</div></div>';}).join('')+'</div>';}).join('');}
 /* A plain link by default (Deal Board has no Contact ID): a Tasks row on the same opportunity lends its ghl_url, else the name is plain text.
    Whether a follower can open that link under assigned-only permission is Michael's to test. */
 function lmOppLinks(M){const o=Object.create(null);((M.tasks&&M.tasks.tasks)||[]).forEach(t=>{if(t.opp_id&&!o[t.opp_id]&&/^https:\/\//i.test(t.ghl_url))o[t.opp_id]=t.ghl_url;});return o;}
 const lmLeadCell=(r,links)=>links[r.opp]?'<a class="lm-task-lead" href="'+lmEsc(links[r.opp])+'" target="_blank" rel="noopener">'+lmEsc(r.lead)+'</a>':lmEsc(r.lead);
 /* the time an Appt At cell means, on the sheet's clock; '' for a bare date */
 function lmApptTime(s){const t=String(s||'').match(/\b(\d{1,2}:\d{2})(?::\d{2})?\s*([AP]M)\b/i);if(t)return t[1]+' '+t[2].toUpperCase();if(/^\d{4}-\d{2}-\d{2}$/.test(s))return '';const d=new Date(s);if(isNaN(d))return '';try{const x=d.toLocaleTimeString('en-US',{timeZone:LM_SHEET_TZ,hour:'numeric',minute:'2-digit'}).replace(/\s+/g,' ');return x==='12:00 AM'?'':x;}catch(e){return '';}}
-function lmDayStrip(M,person,R){const h='<div class="lm-reclist lm-strip"><div class="lm-rec-h">Today &amp; tomorrow';
+/* Today & tomorrow: the person's own board rows by their role, LM or AM, with an appointment on either day (12/9: Andrew's walkthroughs and
+   phone-offer appointments, as Jordan's). Appt At is the next appointment to come, else the latest gone, from the nightly board. */
+function lmDayStrip(M,person,R,role){role=role||lmRole(M);const h='<div class="lm-reclist lm-strip"><div class="lm-rec-h">Today &amp; tomorrow';
   if(!R.board.ok)return h+'</div><div class="lm-rec none">'+LM_SOURCE_STALE+'</div></div>';
-  const today=lmSheetClock(new Date()).day,tmrw=lmDayShift(today,1),links=lmOppLinks(M),rows=lmBoardMine(R.board,'AM',person).filter(r=>r.apptDay===today||r.apptDay===tmrw).sort((a,b)=>a.apptDay.localeCompare(b.apptDay)||(Date.parse(a.apptAt)||0)-(Date.parse(b.apptAt)||0));
+  const today=lmSheetClock(new Date()).day,tmrw=lmDayShift(today,1),links=lmOppLinks(M),rows=lmBoardMine(R.board,role,person).filter(r=>r.apptDay===today||r.apptDay===tmrw).sort((a,b)=>a.apptDay.localeCompare(b.apptDay)||(Date.parse(a.apptAt)||0)-(Date.parse(b.apptAt)||0));
   if(!rows.length)return h+'</div><div class="lm-rec none">Nothing booked today or tomorrow.</div></div>';
   return h+' ('+rows.length+')</div>'+rows.map(r=>'<div class="lm-rec"><div class="lm-rmain"><div class="lm-rn">'+lmLeadCell(r,links)+'</div><div class="lm-rsub">'+lmEsc(r.stage)+'</div></div><div class="lm-rmetric lm-rd">'+(r.apptDay===today?'Today':'Tomorrow')+' '+lmEsc(lmApptTime(r.apptAt))+'</div></div>').join('')+'</div>';}
 /* Next Contact prints as plain text: NCD is parked, so it gets no colour and no alert. Red is the board's own cell, not recomputed */
-function lmAmDeals(M,person,R){const h='<div class="lm-reclist"><div class="lm-rec-h">Deals';
+/* The person's board rows by their role. `with` names the other side of the handoff: the AM on an LM's deal, the LM on an AM's. */
+function lmRoleDeals(M,person,R,role){role=role||lmRole(M);const h='<div class="lm-reclist"><div class="lm-rec-h">Deals';
   if(!R.board.ok)return h+'</div><div class="lm-rec none">'+LM_SOURCE_STALE+'</div></div>';
-  const rows=lmBoardMine(R.board,'AM',person).slice().sort((a,b)=>(b.red-a.red)||lmByDays(a,b)),links=lmOppLinks(M);
+  const rows=lmBoardMine(R.board,role,person).slice().sort((a,b)=>(b.red-a.red)||lmByDays(a,b)),links=lmOppLinks(M);
   if(!rows.length)return h+' (0)</div><div class="lm-rec none">No deals on your board.</div></div>';
-  return h+' ('+rows.length+')</div>'+rows.map(r=>{const sub=[r.stage?lmEsc(r.stage):'',r.nextContact?'next contact '+lmMD(r.nextContact):''].filter(Boolean).join(' · ');return '<div class="lm-rec"><div class="lm-rmain"><div class="lm-rn">'+lmLeadCell(r,links)+'</div>'+(sub?'<div class="lm-rsub">'+sub+'</div>':'')+'</div><div class="lm-rmetric lm-rd'+(r.red?' red':'')+'">'+lmDaysTxt(r.days)+'</div></div>';}).join('')+'</div>';}
+  return h+' ('+rows.length+')</div>'+rows.map(r=>{const other=role==='LM'?r.am:r.lm,sub=[r.stage?lmEsc(r.stage):'',other&&lmNameKey(other)!==lmNameKey(person)?'with '+lmEsc(lmFirst(other)):'',r.nextContact?'next contact '+lmMD(r.nextContact):''].filter(Boolean).join(' · ');return '<div class="lm-rec"><div class="lm-rmain"><div class="lm-rn">'+lmLeadCell(r,links)+'</div>'+(sub?'<div class="lm-rsub">'+sub+'</div>':'')+'</div><div class="lm-rmetric lm-rd'+(r.red?' red':'')+'">'+lmDaysTxt(r.days)+'</div></div>';}).join('')+'</div>';}
+const lmAmDeals=(M,person,R)=>lmRoleDeals(M,person,R,'AM');
 function lmBookView(M,person,lens){const R=lmTabsNow(M);return lmBack(person,lens)+'<div class="lm-head"><div><p class="eyebrow">Your own leads</p><h1>My book</h1></div></div><div class="sec-h"><h2>Book</h2><span class="tag">'+lmScoreTag(R,'tap a tile')+'</span></div><section class="lm-tiles">'+LM_BOOK_TILES.map(id=>lmScoreTile(M,person,lens,R,id)).join('')+'</section>';}
 /* ── Make More Money without a dollar: the role's levers, each with its number from Role Scorecard ── */
 const LM_ROLE_LEVERS={
@@ -621,7 +638,13 @@ const LM_ROLE_LEVERS={
 function lmLeverNow(M,person,R,ids){const parts=ids.map(id=>{const k=lmKpi(R.score,person,id),d=LM_KPI[id];if(k.stale)return null;const tg=lmKpiTarget(k);return (ids.length>1?lmEsc(lmKpiText(M,k).label)+' ':'')+lmKpiShow(k.shown,d.fmt)+(tg!=null?' · target '+lmKpiShow(tg,d.fmt):k.status==='target not set'?' · target not set':'');});return parts.every(p=>p===null)?LM_SOURCE_STALE:parts.map(p=>p===null?LM_SOURCE_STALE:p).join(' · ');}
 function lmRoleLevers(M,person){const R=lmTabsNow(M),first=lmFirst(person)||'You';
   const card=L=>'<div class="lm-scen"><div class="lm-scen-l"><div class="lm-scen-t">'+L.title+'</div><div class="lm-scen-now">'+lmLeverNow(M,person,R,L.ids)+'</div><div class="lm-scen-goal">→ '+L.goal+'</div></div></div>';
-  return '<div class="lm-head"><div><p class="eyebrow">Make more money · your levers</p><h1>'+lmEsc(first)+'’s levers</h1></div></div>'+lmNoPay()+'<div class="lm-foc lever"><div class="lm-foc-h">What moves your numbers · '+lmScoreTag(R)+'</div>'+LM_ROLE_LEVERS[lmRole(M)].map(card).join('')+'</div>';}
+  return '<div class="lm-head"><div><p class="eyebrow">Make more money · your levers</p><h1>'+lmEsc(first)+'’s levers</h1></div></div>'+(lmPayOn(M)?lmPayBlock(M,person):lmNoPay())+'<div class="lm-foc lever"><div class="lm-foc-h">What moves your numbers · '+lmScoreTag(R)+'</div>'+LM_ROLE_LEVERS[lmRole(M)].map(card).join('')+'</div>';}
+/* Your money on the Make More Money page (12/9): the person's own rate on a new deal, what that is at the avg fee, the rates their own
+   deals carry, and what is in play, each bucket one tap away. Nothing here is another person's: comp() holds only this payload's deals. */
+function lmPayBlock(M,person){const c=M.comp,n={},go=(l,b,v)=>'<button class="lm-lad" onclick="lmGo('+lmJsq(person)+',\'week\','+lmJsq(b)+')"><span>'+l+'</span><b>'+lmMoney(v)+'</b></button>';
+  [c.earnedDeals,c.earmarkedDeals,c.projectedDeals,c.openOffers].forEach(a=>(a||[]).forEach(d=>{const r=d.rate!=null?d.rate:c.split;n[r]=(n[r]||0)+1;}));
+  const mix=Object.keys(n).sort((a,b)=>b-a).map(r=>n[r]+' at '+lmPctF(+r)).join(' · ');
+  return '<div class="lm-foc"><div class="lm-foc-h">Your money · '+lmPctF(c.split)+' of each new deal</div><p class="lm-foc-sub">A new deal pays you <b>'+lmPctF(c.split)+'</b> of its gross fee: <b>'+lmMoney((c.avgFee||0)*c.split)+'</b> at the avg fee.'+(mix?' Your deals: '+mix+'.':'')+'</p><div class="lm-ladder">'+go('Potential','potential',c.potential)+'<i>›</i>'+go('Projected','projected',c.projected)+'<i>›</i>'+go('Earmarked','earmarked',c.earmarked)+'<i>›</i>'+go('Earned','earned',c.earned)+'</div></div>';}
 /* ── one route table for both hosts ── */
 const LM_ROUTES={deals:1,focus:1,tasks:1,book:1};
 const lmKpiId=m=>/^kpi-/.test(String(m||''))?String(m).slice(4).toUpperCase():'';
@@ -634,7 +657,7 @@ function lmRoute(M,person,lens,metric,team){const L=lmLensSafe(lens),kid=lmKpiId
   if(metric==='book'&&lmRole(M)==='AM')return lmBookView(M,person,L);
   if(LM_EARN[metric]===1)return lmEarnView(M,person,L,metric);
   if(d&&d.role===lmRole(M))return lmScoreDetail(M,person,L,kid);
-  if(metric&&!lmIsView(metric)&&(lmGated(M,metric)||Object.prototype.hasOwnProperty.call(M.lenses[L],metric)))return lmDetail(M,person,L,metric);
+  if(metric&&!lmIsView(metric)&&Object.prototype.hasOwnProperty.call(M.lenses[L],metric))return lmDetail(M,person,L,metric);
   return lmHome(M,person,L,team);}
 
 /* tabs.Tasks / tabs.Review → {present, tasks, flags}. present=false when the endpoint sent no Tasks tab (null). */
@@ -645,13 +668,8 @@ function lmTasksParse(tabs){tabs=tabs||{};const present=Array.isArray(tabs.Tasks
 /* the LM's own rows — and never a private (visibility=owner) row, whatever the payload says */
 const lmTasksMine=(T,person)=>(T&&T.tasks||[]).filter(t=>t.owner===person&&t.visibility!=='owner');
 const lmFlagsMine=(T,person)=>(T&&T.flags||[]).filter(f=>f.from===person);
-/* Andrew's phone shows no dollar figure, and tasks_sync keeps a seller's own figures on an LM's task on purpose, so the view masks them
-   for role LM. In lmTasksView, before the buckets, and never in lmTaskRow: the owner deck shares that row, and the flag form repeats
-   this ask. A mask, not the report's dropped sentence (render_memo._withhold): on these rows the figure sits inside the instruction, and
-   the sentence is the task. A figure only: '$/sqft' is his Comparables instruction. A typed `note` stays as written: its box saves back. */
-const LM_FIGURE=/\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|mm?|thousand|million))?\b/gi;
-const lmNoFigure=s=>String(s==null?'':s).replace(LM_FIGURE,'[figure]');
-const lmTaskClean=(M,t)=>lmRole(M)==='LM'?Object.assign({},t,{ask:lmNoFigure(t.ask),why:lmNoFigure(t.why)}):t;
+/* A task's words print whole on both phones (12/9: one setup, the same visibility for each role). */
+const lmTaskClean=(M,t)=>t;
 /* Overdue (due before today) · Now (priority 1, or due within the hour) · Today · Later (snoozed / priority 3 / future) · Done today */
 function lmTaskBuckets(tasks,now){now=now||new Date();const today=lmDayStr(now),nowMs=now.getTime(),B={overdue:[],now:[],today:[],later:[],done:[]};
   (tasks||[]).forEach(t=>{let st=t.status;

@@ -78,8 +78,8 @@ const before = (h, a, b) => h.indexOf(a) > -1 && h.indexOf(b) > -1 && h.indexOf(
 (async function () {
   console.log('ASSET VERSIONS');
   const html = fs.readFileSync(__dirname + '/lm.html', 'utf8'), sw = fs.readFileSync(__dirname + '/sw-lm.js', 'utf8');
-  ok('lm.html: engine/gamify/view tags + css link at ?v=49, no v=48 left', (html.match(/\?v=49/g) || []).length === 4 && html.indexOf('v=48') === -1);
-  ok('sw-lm.js: cache name clt-lm-v49 and V=49', sw.indexOf("'clt-lm-v49'") > -1 && sw.indexOf("const V = '49'") > -1);
+  ok('lm.html: engine/gamify/view tags + css link at ?v=50, no v=49 left', (html.match(/\?v=50/g) || []).length === 4 && html.indexOf('v=49') === -1);
+  ok('sw-lm.js: cache name clt-lm-v50 and V=50', sw.indexOf("'clt-lm-v50'") > -1 && sw.indexOf("const V = '50'") > -1);
 
   console.log('HOME — the ✓ Today button');
   const B = boot(); await tick(60);

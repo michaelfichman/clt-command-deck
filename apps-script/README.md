@@ -108,7 +108,10 @@ Follow the REDEPLOY CHECKLIST at the top of each `.gs` file. In short:
      `expire_sources`). An answer **without** `expired_by_rule` means the old version is
      still serving — the nightly's `step_in` / `next_action` rows would then never expire.
    - D1 scoping is live: an LM GET carries `teamRole` (Jordan `AM, LM`, Andrew `LM`) and
-     `payPlanSet: false`, and `tabs.Offers[0]` ends in `_as`.
+     `tabs.Offers[0]` ends in `_as`.
+   - Pay (12/9) is live: an LM GET carries `payPlanSet: true` and a `rates` object; Jordan's
+     `splitRate` is `0.2` and Andrew's `0.1`, and every value in Andrew's `rates` is `0.1`. An answer
+     with `payPlanSet: false` and no `rates` key means the old version is still serving.
    - `kpi_feed` is live: GET the **LM** `/exec` with `?action=kpi_feed&token=<ROUTINE_TOKEN>` →
      `ok:true` with `role:"routine"`, the four `tabs`, a `lastWrite` date per tab and an empty
      `missing` (a name in `missing` means a header moved: see §5). The same GET with either LM
@@ -121,8 +124,7 @@ Follow the REDEPLOY CHECKLIST at the top of each `.gs` file. In short:
      and `dealBoardAsOf`. Before P4 creates the tabs all three are `null`, and `null` is a pass: an
      **absent** key means the old version is still serving. Once the tabs exist:
      `tabs["Deal Board"][0]` is 12 cells ending in `_as`, with no `Value`; Andrew's rows are all tagged
-     `LM`, and every one carries `Stage` as a bare number (`5.2`), so no row of his has `offer` or
-     `contract` in it; Jordan's are tagged `AM`, `LM` or `LM,AM`, and only his `LM` rows are bare;
+     `LM`, Jordan's `AM`, `LM` or `LM,AM`, and every row carries its `Stage` in words (12/9);
      `dealBoardAsOf` is the stamp in N2; and `tabs["Role Scorecard"]` holds only the caller's rows, none
      with a `KPI` starting `M`.
    - D2, owner GET, with Michael's token: the keys `tabs["Role Scorecard"]`, `tabs["Deal Board"]` and
@@ -169,7 +171,7 @@ it gets no scoreboard payload. The owner token never goes on disk for the routin
 ## 4. Ship the clients
 
 `lm.html`, `index.html`, `lm-view.js`, `lm-view.css` are served by GitHub Pages. Asset
-tags are at `?v=48` and both service workers (`sw-lm.js`, `sw.js`) use a `v48` cache name,
+tags are at `?v=50` and both service workers (`sw-lm.js`, `sw.js`) use a `v50` cache name,
 so phones and the deck pick the release up on the next launch. Bump all of those together
 on every release that changes a client file (the cache sweep deletes any cache whose name
 differs). Skip this section when no client file changed — e.g. the 2026-10-21 `expire_rules`
@@ -184,18 +186,19 @@ Since D1 a deal row is the person's by its role columns, not by contact. The new
 | key | value |
 |---|---|
 | `teamRole` | The person's Team-tab Role as written (`AM, LM`, `LM`); `''` if they have neither role. `role` stays `'lm'`: that is the endpoint, not the job. |
-| `payPlanSet` | `false` until pay is decided (D-5). The clients show "Pay plan not set" unless this is `true`, so a script that predates it hides pay too. |
-| `splitRate` | `null` while `payPlanSet` is false (the engine still defaults it, nothing shows it). |
+| `payPlanSet` | `true` since 12/9 (`PAY_PLAN_SET`, the kill switch). The clients show "Pay plan not set" unless this is `true`, so a script that predates it hides pay too. |
+| `splitRate` | The caller's own rate on a deal that signs today: `0.2` for a person Team makes an AM, else `0.1`. `null` with the switch off. |
+| `rates` | 12/9. `{Contact ID: rate}` for every deal the caller is paid on, their own rate only (`payRate_`): the AM on a deal signed on or after `AM_RATE_FROM` (2026-10-30), or not signed yet, gets `AM_RATE` (0.2); "all past deals stick to the 10%" (Michael 11/4, 12/9), so the AM on an earlier deal, or on a closing with no signed date to read, gets `LM_RATE` (0.1), and so does the LM on any deal; never stacked, so LM and AM on one deal from the cutoff is 0.2. The signed date is the deal's earliest `Signed Date` on Contracts. `null` with the switch off. |
 | `tabs.Appointments`, `.Offers`, `.Contracts` | The header gains a trailing `_as` column. Each row carries `LM`, `AM` or `LM,AM`, or blank for a **record row**: someone else's row on a contact the person holds a role on (Michael's Declined on their deal). A record row is for the record lists and is never counted. |
 | `tabs.Closings` | Scoped by `Booker (LM)` / `AM` / `DM`, plus the LM's own Contracts matched by contact. `_as` is `LM`, `AM`, `DM` or a comma join in that order. |
 | `tabs.Team` | Rows whose Role names LM or AM (was LM only). |
 | `tabs.Leads` | `Assigned User` only. `Current Owner` no longer scopes anything. |
-| `fees`, `stages` | Only the deals the person is the LM of (Contracts rows tagged `LM`). |
+| `fees`, `stages` | Only the deals in the caller's `rates`. Every money column on Appointments, Offers, Contracts and Closings is blank on a row of any other deal (`payBlank_`), so a fee on a deal the caller is not paid on never ships. |
 | `lmTargets` | The caller's rows plus blank-Person rows. |
 | `tabs["Role Scorecard"]` | D2. The person's rows by `Person`, every column. `null` when the tab is missing. Michael's `M` rows reach no phone. An AM's top line (`J13`) `Note` carries the gross fee of the team closings it counts once the routine writes it there (Michael 11/3: show closed fees on Jordan's phone); the LM's (`A13`) carries none, and role LM's phone drops any `Note` with a `$`. |
 | `tabs["Team Deals"]` | P0d. The cards the person is attached to, ids only: `Opp ID`, `Contact ID`, never who else is on them. After them, the unread cards of a brand-new lead their rows sit on, for the day of the stamp (below), so the engine counts those rows too. A header alone means the tab is live and they are on nothing. `null` with no tab to go by, below. |
 | `teamNotRead` | P0d. How many of this person's deals took no tag because no run has read the card and its contact is not a brand-new lead under a stamp less than a day old, by contact. A number, no id. Not on the payload with no tab to go by. |
-| `tabs["Deal Board"]` | D2. The rows that are the person's by **Team role**: the `LM` column if Team makes them an LM, the `AM` column if it makes them an AM, tagged in a trailing `_as` (`LM`, `AM`, `LM,AM`). Twelve cells: the first 11 columns, shipped by name in `DEAL_BOARD_SHIP` order, plus `_as`. `Value` and the as-of block never ship, and neither does a column added later. On a row tagged `LM` alone, `Stage` ships as its leading number, or blank if it has none: the words past it name offers and contracts. `null` when the tab is missing, Team gives the person neither role, or the `LM` or `AM` column of a role they hold was renamed. |
+| `tabs["Deal Board"]` | D2. The rows that are the person's by **Team role**: the `LM` column if Team makes them an LM, the `AM` column if it makes them an AM, tagged in a trailing `_as` (`LM`, `AM`, `LM,AM`). Twelve cells: the first 11 columns, shipped by name in `DEAL_BOARD_SHIP` order, plus `_as`. `Value` and the as-of block never ship, and neither does a column added later. `Stage` ships as written on every row (12/9). `null` when the tab is missing, Team gives the person neither role, or the `LM` or `AM` column of a role they hold was renamed. |
 | `dealBoardAsOf` | D2. The stamp in N2, as ISO. `null` when the tab, the stamp or every deal is gone: a phone sees only its own rows, so this is what tells an empty board from having no deals. |
 
 **The team rule (P0d, Michael's ruling 11/2).** A deal is team when Andrew or Jordan is owner or follower on its
@@ -249,26 +252,25 @@ A contact with both an Acquisitions card and a moved card reads the union here, 
 Appointments row: an unowned duplicate left in Acquisitions cannot outvote the real card that moved.
 
 Read `_as` by splitting on the comma, never by equality. A header with no `_as` column is the old
-shape: treat every row as `LM`. Money ships only on a deal the person is the LM of: on any other
-row of Contracts or Closings, each column whose header matches `MONEY_HEADER` is blank.
+shape: treat every row as `LM`. Money ships only on a deal the person is paid on (`rates`): on any other
+row of the deal tabs or Closings, each column whose header matches `MONEY_HEADER` is blank.
 
-**What Andrew's phone holds, and what is left for Michael to decide.** No screen on role LM shows an
-offer, a contract or a dollar figure, and Deal Board carries none on the wire. The one exception is
-three tile names Michael's KPI list gives him, `New Lead Offers`, `Follow-Up Offers` and `Contracts Signed`,
-each a count. The filter is unchanged: their sheet `Label` and any `Note` with the words or a `$` is dropped, and the
-name comes from `LM_KPI`, which holds no figure. Two things are held back from that on purpose, and each
-needs a decision before it changes:
+**One setup for both roles (Michael 12/9).** "Him and Jordan have the exact same setup with the same
+visibility, just for their specific role." Both phones carry the same screens: the four pay cards and their
+pages, Today & tomorrow, Deals & Pipeline with the whole funnel and the person's board rows, every scorecard
+tile with its history chart and the list behind it, Activity, and the Make More Money page with *Your money*
+at their own rate. Each over that person's own rows: Andrew's offers, contracts, stage names and fees on his
+own deals read exactly as Jordan's read on his. The old LM wall (offer and contract pages gated, stage numbers
+only, sheet text with `offer`, `contract` or `$` dropped, task figures masked) is gone. What protects the other
+person stays: each payload holds only its owner's rows, own `rates`, own `splitRate`, and no fee on a deal they
+are not paid on. *My book* stays the AM's: JB1 and JB2 are AM KPIs with no LM twin on Role Scorecard. The
+dollar levers on Make More Money (`lmFocusPayView`) price the LM funnel at one split and are not routed until
+Michael rules on a per-role version; the role levers sit under *Your money* on both phones.
 
-- *His own GET still holds dollars and offer counts, outside Deal Board:* `fees`, the Contracts gross
-  and the Closings `Revenue` on his LM rows, `goals.avgWholesaleFee`, the Offers and Contracts tabs,
-  and A8's `Note` and `Source`, which count phone offers. The engine and the nightly read them, and
-  `deck_stats.js` reads `M.comp` off the same token. To take them off, move that nightly read to its
-  own door first, then gate them on the role, here and in `scopeToLM`.
-- *His task text.* `tasks_sync` keeps a seller's own figures on an LM's task on purpose, and the
-  phone masks any `$` figure in `ask` and `why` as `[figure]`. The words `offer` and `contract` stay,
-  because real rows use them in plain English and a dropped sentence loses the task. The raw text
-  still ships in `tabs.Tasks`, and a typed `note` is not masked, because its box saves back to the
-  sheet. Taking the figures out for good is a change in `tasks_sync.py`.
+**Start dates (12/9).** Each person's deck starts at their own Team `Start Date` (`lm-engine.js` `startOf`):
+no call, lead, appointment, offer or contract before it counts toward a lens, average, comparison, streak or
+record, no chart bucket before it is drawn, and no record list reaches before it. With no Start Date, their
+first activity, as before. The rule is the same for every person.
 
 ### The owner GET (`?token=<owner token>`), D2
 
@@ -396,7 +398,10 @@ for f in *.test.js; do node "$f" || exit 1; done
 stubbed SpreadsheetApp (the second covers role scoping, pay, targets and `kpi_feed`);
 `lm-tasks.test.js` and `deck-tasks.test.js` render the two decks on synthetic payloads;
 `lm-roles.test.js` covers the clients' side of D1 (counting by `_as`, one population per ratio,
-pace direction, 'Pay plan not set' on the phone and the owner preview) on both payload shapes;
+pace direction, 'Pay plan not set' with the switch off, pay on in the owner preview) on both payload shapes;
+`deck-pay-mirror.test.js` runs the real `Code-LM.gs` into the real engine and `lm.html` for the 12/9 rules: the pay rate per
+deal, no leak of one person's pay into the other's payload, Today & tomorrow per person, start dates, scorecard
+history charts, the tile click-throughs, and a parity check that both phones carry the same screens;
 `role-scoper-parity.test.js` runs the real `Code-LM.gs` and the real `scopeToLM` side by side, so the
 owner preview and the phone cannot drift (`scoper-parity.test.js` is an older local file, not in git);
 `role-tabs.test.js` runs the D2 reader on its own and behind both endpoints and the scoper, then again

@@ -1,8 +1,8 @@
 /* D2: the phone by role. lm.html booted on a stub DOM, in both payload shapes: today's live one with neither new tab, and a fake
  * workbook with Role Scorecard and Deal Board, scoped by the real scopeToLM (role-scoper-parity proves it twins Code-LM.gs).
- * The rule under test: Andrew's phone shows no offers, contracts or dollars anywhere, the one exception being his three count tiles'
- * names from LM_KPI (P0d, Michael's KPI ruling); Jordan's shows the AM tiles and his Deals
- * count equals the board rows with AM = Jordan; a missing, empty or stale tab says 'source stale', never a blank, a 0 or a throw.
+ * The rule under test (Michael 12/9: "Him and Jordan have the exact same setup with the same visibility, just for their specific role"):
+ * both phones carry the same screens, each over that person's own role rows; Andrew's Deals count equals the board rows with LM = Andrew
+ * and Jordan's the rows with AM = Jordan; a missing, empty or stale tab says 'source stale', never a blank, a 0 or a throw.
  * Then it runs itself again in other device time zones. Every lead, stamp and number is fake. The two tabs follow P4's layouts:
  * rates are ratio() fractions, and a KPI measuring nothing has a blank Value with Stale false. Run: node phone-roles.test.js */
 const fs = require('fs'), vm = require('vm'), cp = require('child_process');
@@ -53,7 +53,7 @@ function fullRaw() {
     sc(A, 'lm', 'A7', 0.97, { Target: 1, 'Target Status': 'behind' }),
     sc(A, 'lm', 'A8', 7, { Note: '7 d 3, counts 2 phone offers', Source: 'kpi_feed + phone offers' }),
     sc(A, 'lm', 'A9', 1, { Target: 0, 'Target Status': 'behind' }),
-    sc(A, 'lm', 'A10', 0.14, { Target: 0.15, 'Target Status': 'behind', Label: 'lead to contract $' }),
+    sc(A, 'lm', 'A10', 0.14, { Target: 0.15, 'Target Status': 'behind' }),
     sc(A, 'lm', 'A11', 3, { N: 7, Label: 'New Lead Offers', Note: '3 of 7 offers, last 4 weeks, team', Source: 'kpi_feed Offers Made' }),
     sc(A, 'lm', 'A12', 4, { N: 7, Label: 'Follow-Up Offers', Note: '4 of 7 offers, last 4 weeks, team', Source: 'kpi_feed Offers Made' }),
     sc(A, 'lm', 'A13', 0.75, { N: 3, Target: 1, 'Target Status': 'behind', Label: 'Contracts Signed', Note: '3 in the last 4 weeks · since 4/27: 9 signed, 5 pending, 1 closed, 2 fell, team only', Source: 'kpi_feed Contracts Signed' }),
@@ -135,10 +135,10 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('Andrew: every scorecard tile says source stale, with its own label', count(ah, /lm-t-val stale">source stale</g) === 9 && LM_LABELS_NOW.every(l => has(tileBy(ah, l), STALE)));
     ok('Andrew: no number on a stale tile', LM_LABELS_NOW.every(l => { const t = tileBy(ah, l); return !/\d/.test(t.slice(t.indexOf('lm-t-val'))); }));
     ok('Andrew: the section says it too', has(ah, 'Scorecard') && has(ah, '<span class="tag">source stale</span>'));
-    ok('Andrew: the Deals button says it', has(ah, 'Deals &amp; Pipeline — source stale →'));
-    ok('Andrew: no Offers/Contracts tile, no $', !/Offers Made|>Contracts<|Appt→Contract/.test(ah) && !has(ah, '$'));
-    ok('m6: Jordan: the 7 older AM tiles in order, all source stale', count(jh, /class="lm-tile /g) === 7 && inOrder(jh, AM_LABELS_NOW) && count(jh, /lm-t-val stale">source stale</g) === 7);
-    ok('Jordan: the Deals button and the day strip say it', has(jh, 'Deals &amp; Pipeline — source stale →') && /Today &amp; tomorrow<\/div><div class="lm-rec none">source stale/.test(jh));
+    ok('Andrew: the Deals button and the day strip say it, as Jordan\'s do', has(ah, 'Deals &amp; Pipeline — source stale') && /Today &amp; tomorrow<\/div><div class="lm-rec none">source stale/.test(ah));
+    ok('Andrew: his own pay cards, at his rate', has(ah, 'lm-cstat') && !has(ah, 'Pay plan not set'));
+    ok('m6: Jordan: the 7 older AM tiles in order, all source stale, then Dials in Activity as on Andrew\'s', count(jh, /class="lm-tile /g) === 8 && inOrder(jh, AM_LABELS_NOW) && count(jh, /lm-t-val stale">source stale</g) === 7 && has(jh, '>Dials<'));
+    ok('Jordan: the Deals button and the day strip say it', has(jh, 'Deals &amp; Pipeline — source stale') && /Today &amp; tomorrow<\/div><div class="lm-rec none">source stale/.test(jh));
     ok('Jordan: My book is there', has(jh, 'My book'));
     const bk = j.go('book');
     ok('My book: both tiles say source stale', count(bk, /lm-t-val stale">source stale</g) === 2);
@@ -159,7 +159,7 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('a new client on the old script: LM view, source stale, no throw', count(P.view(), /lm-t-val stale">source stale</g) === 9 && !has(P.view(), 'RENDER ERROR'));
     const empty = fullRaw(); empty['Role Scorecard'] = [HS]; empty['Deal Board'] = [HB];
     const E = await boot(jordan(empty));
-    ok('header-only tabs read source stale', count(E.view(), /lm-t-val stale">source stale</g) === 7 && has(E.view(), 'Deals &amp; Pipeline — source stale →'));
+    ok('header-only tabs read source stale', count(E.view(), /lm-t-val stale">source stale</g) === 7 && has(E.view(), 'Deals &amp; Pipeline — source stale'));
     const stale = fullRaw(); stale['Role Scorecard'] = stale['Role Scorecard'].map((r, i) => i ? [...r.slice(0, 0), '2026-10-31', ...r.slice(1)] : r);
     stale['Deal Board'] = stale['Deal Board'].map(r => r.map(c => c === STAMP ? '2026-11-01T10:40:00.000Z' : c));
     const S = await boot(jordan(stale)), SA = await boot(andrew(stale));
@@ -189,7 +189,7 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('target not set is written out, no colour, no 0', has(tileBy(ah, 'Cadence behind'), 'target not set') && has(tileBy(ah, 'Cadence behind'), 'lm-tile lm-none') && !has(tileBy(ah, 'Cadence behind'), '🎯'));
     ok('a row the routine marked stale says so, and keeps its Note', has(tileBy(ah, '15 touches in the first 72 hours'), 'lm-t-val stale">source stale') && has(tileBy(ah, '15 touches in the first 72 hours'), 'lm-tile lm-stale') && has(tileBy(ah, '15 touches in the first 72 hours'), 'needs a touch count'));
     ok('Vs Last Week never colours', !/lm-up|lm-dn/.test(tileBy(ah, 'Sellers waiting on us')) && has(tileBy(ah, 'Sellers waiting on us'), 'last wk <b>5</b>'));
-    ok('Jordan: the set, in order, no Dials, no lens bar, no streak, no pace', count(jh, /class="lm-tile /g) === 10 && inOrder(jh, AM_LABELS) && !has(jh, '>Dials<') && !has(jh, 'lm-seg') && !has(jh, 'lm-hero') && !has(jh, 'PACE THE DAY'));
+    ok('Jordan: the set, in order, then Activity as on Andrew\'s: Dials, the lens bar, the streak and the pace (12/9)', count(jh, /class="lm-tile /g) === 11 && inOrder(jh, AM_LABELS) && has(jh, '>Dials<') && has(jh, 'lm-seg') && has(jh, 'lm-hero') && has(jh, 'PACE THE DAY'));
     ok('J1 reads in hours', /lm-t-val">18.5 h</.test(tileBy(jh, 'Hours, 5.1 to offer')));
     ok('J3 and J10 carry the AM label from the Note, verbatim', has(tileBy(jh, 'Offer to Contract'), 'AM credit since 9/30') && has(tileBy(jh, 'Offers Sent'), 'AM credit since 9/30'));
     ok('J5 is parked: target not set, no colour, no target rail, whatever its row says', has(tileBy(jh, 'Next Contact current'), 'target not set') && has(tileBy(jh, 'Next Contact current'), 'lm-tile lm-none') && !has(tileBy(jh, 'Next Contact current'), 'behind') && !has(tileBy(jh, 'Next Contact current'), '🎯'));
@@ -223,41 +223,39 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('A6 at exactly 0 reads 0%', has(tileBy((await boot(andrew(zero))).view(), '15 touches in the first 72 hours'), 'lm-t-val">0%<'));
   }
 
-  console.log("ANDREW'S PHONE: no offers, contracts or dollars, anywhere, past the names of his three count tiles");
+  console.log("ANDREW'S PHONE: the AM's setup, over his LM rows (12/9)");
   {
-    const BAR = WALL, A1 = await boot(andrew(fullRaw())), A2 = await boot(andrew(liveRaw())), bad = [];
-    [A1, A2].forEach((P, i) => LENSES.forEach(l => ROUTES.forEach(m => { const h = P.go(m, l).replace(LM_COUNT_NAMES, ''); if (BAR.test(h)) bad.push((i ? 'live:' : 'full:') + l + ':' + m + ':' + (h.match(/.{30}(offer|contract|\$).{20}/i) || [''])[0]); })));
-    ok('every route, every lens, both shapes' + (bad.length ? ' ' + bad.slice(0, 4).join(' | ') : ''), bad.length === 0);
-    const h = A1.view();
-    ok('his routine text with those words is dropped, the tile stands', has(h, 'lm-t-lbl">Appts Set<') && !has(h, 'phone offers') && has(tileBy(h, 'Lead to Appt'), '14%'));
-    ok('a saved link to the three old pages shows no page', ['offersMade', 'contractsSigned', 'apptToContract'].every(k => { const d = A1.go(k); return has(d, 'NOT ON THIS PHONE') && has(d, 'lm-back') && !has(d, 'lmchart'); }));
+    const A1 = await boot(andrew(fullRaw())), h = A1.view(), d = A1.go('deals');
+    ok('his routine text prints as written, the tile stands', has(h, 'lm-t-lbl">Appts Set<') && has(h, 'phone offers') && has(tileBy(h, 'Lead to Appt'), '14%'));
+    ok('his Offers Made, Contracts and Appt→Contract pages open, each with its chart', ['offersMade', 'contractsSigned', 'apptToContract'].every(k => { const x = A1.go(k); return !has(x, 'NOT ON THIS PHONE') && has(x, 'lm-big') && has(x, 'lmchart'); }));
     const before = A1.charts.length; A1.go('offersMade'); A1.go('apptToContract');
-    ok('...and mounts no chart', A1.charts.length === before);
-    const d = A1.go('deals');
-    ok('the funnel stops at Showed', has(d, '>Leads<') && has(d, '>Appts Booked<') && has(d, '>Showed<') && count(d, /lm-frow/g) === 3);
-    ok('his Deals count equals board rows with LM = Andrew', has(h, 'Deals &amp; Pipeline — ' + LM_ANDREW + ' deals →') && count(d, /class="lm-rec"/g) === LM_ANDREW);
-    ok('one read-only list per AM, named from the column', has(d, 'With Jordan (2)') && has(d, 'With Michael (1)'));
-    ok('stage number + days, sorted by days', has(d, 'stage 5.2 · 9 days') && has(d, 'stage 6.1 · 3 days') && has(d, 'stage 5.3 · 4 days') && d.indexOf('Lead o1') < d.indexOf('Lead o2'));
-    ok('no link, no red: read-only', !/<a /.test(d.slice(d.indexOf('With Jordan'))) && !has(d, 'lm-rd red'));
+    ok('...and mounts their charts', A1.charts.length === before + 2);
+    ok('the whole funnel', ['Leads', 'Appts Booked', 'Showed', 'Offers Made', 'Contracts'].every(x => has(d, '>' + x + '<')) && count(d, /lm-frow/g) === 5);
+    const list = d.slice(d.indexOf('>Deals ('), d.indexOf('<h2>Funnel'));
+    ok('his Deals count equals board rows with LM = Andrew', has(h, 'Deals &amp; Pipeline — ' + LM_ANDREW + ' deals') && has(d, 'Deals (' + LM_ANDREW + ')'));
+    ok('every one listed, stage in words, the AM he works it with, red first', ['o1', 'o2', 'o5'].every(x => has(list, 'Lead ' + x)) && has(list, '5.2: Offer Sent · with Jordan · next contact 11/5') && has(list, '5.3: Offer Accepted · with Michael') && count(list, /lm-rd red/g) === 1 && list.indexOf('Lead o1') < list.indexOf('Lead o5'));
+    const strip = h.slice(h.indexOf('Today &amp; tomorrow'), h.indexOf('Scorecard'));
+    ok('his strip: his own rows today and tomorrow, soonest first, never Jordan\'s', has(strip, '(2)') && has(strip, 'Today 2:30 PM') && has(strip, 'Today 4:00 PM') && strip.indexOf('Lead o1') < strip.indexOf('Lead o5') && !has(strip, 'Lead o3') && !has(strip, 'Lead o4'));
+    ok('his strip is on Deals too, stage in words', has(d, 'Today 2:30 PM') && has(d.slice(d.indexOf('Today &amp; tomorrow')), '5.2: Offer Sent'));
     const none = fullRaw(); none['Deal Board'] = none['Deal Board'].map(x => x[6] === A ? x.map((v, i) => i === 6 ? MF : v) : x);
     const n = await boot(andrew(none));
-    ok('a fresh board with none of his rows is a real 0, not source stale', has(n.view(), 'Deals &amp; Pipeline — 0 deals →') && has(n.go('deals'), 'Nothing with the AM right now.') && !has(n.go('deals'), STALE));
-    const solo = fullRaw(); solo['Deal Board'] = solo['Deal Board'].map(x => x[0] === 'o1' ? x.map((v, i) => i === 7 ? A : v) : x[0] === 'o2' ? x.map((v, i) => i === 7 ? '' : v) : x);
-    const u = await boot(andrew(solo));
-    ok('his own row reads With you, a blank AM With the AM', has(u.go('deals'), 'With you (1)') && has(u.go('deals'), 'With the AM (1)'));
+    ok('a fresh board with none of his rows is a real 0, not source stale', has(n.view(), 'Deals &amp; Pipeline — 0 deals') && has(n.go('deals'), 'No deals on your board.') && !has(n.go('deals'), STALE) && has(n.view(), 'Nothing booked today or tomorrow.'));
+    const a8 = A1.go('kpi-A8'), a11 = A1.go('kpi-A11'), a13 = A1.go('kpi-A13');
+    ok('A8 opens his booked and showed lists, A11 his Offers Made, A13 his Contracts and Deals', has(a8, "'apptsBooked'") && has(a8, "'apptsShowed'") && has(a11, "'offersMade'") && has(A1.go('kpi-A12'), "'offersMade'") && has(a13, "'contractsSigned'") && has(a13, "'deals'"));
+    ok('his Offers Made list is his LM rows, by name', has(A1.go('offersMade', 'quarter'), 'Seller One'));
   }
 
   console.log("JORDAN'S PHONE: Deals, the day strip, My book");
   {
     const j = await boot(jordan(fullRaw())), h = j.view(), d = j.go('deals');
-    ok('his Deals count equals board rows with AM = Jordan', has(h, 'Deals &amp; Pipeline — ' + AM_JORDAN + ' deals →') && has(d, 'Deals (' + AM_JORDAN + ')'));
-    const list = d.slice(d.indexOf('>Deals ('), d.indexOf('Funnel'));
+    ok('his Deals count equals board rows with AM = Jordan', has(h, 'Deals &amp; Pipeline — ' + AM_JORDAN + ' deals') && has(d, 'Deals (' + AM_JORDAN + ')'));
+    const list = d.slice(d.indexOf('>Deals ('), d.indexOf('<h2>Funnel'));
     ok('every one of them listed, no other', ['o1', 'o2', 'o3', 'o4'].every(x => has(list, 'Lead ' + x)) && !has(list, 'Lead o5') && !has(list, 'Lead o6'));
-    ok('stage in words, days, Next Contact as plain text', has(list, '5.2: Offer Sent · next contact 11/5') && has(list, '9 days'));
+    ok('stage in words, the LM he works it with, days, Next Contact as plain text', has(list, '5.2: Offer Sent · with Andrew · next contact 11/5') && has(list, '9 days'));
     ok('red is the board\'s own cell, red rows first', count(list, /lm-rd red/g) === 1 && list.indexOf('Lead o1') < list.indexOf('Lead o4') && list.indexOf('lm-rd red') < list.indexOf('Lead o4'));
     ok('no colour on Next Contact (NCD is parked)', !/next contact[^<]*<\/[a-z]+><\/div><div class="lm-rmetric lm-rd red/.test(list.replace('next contact 11/5</div></div><div class="lm-rmetric lm-rd red', '')) && !/class="[^"]*(late|red)[^"]*"[^>]*>[^<]*next contact/.test(list));
-    ok('the funnel is his: offers and contracts by the AM tag', has(d, '>Offers Made<') && has(d, '>Contracts<') && !has(d, '>Leads<'));
-    ok('the old LM deal lists are gone', !has(d, 'Seller Two'));
+    ok('the whole funnel, as on Andrew\'s: offers and contracts by the AM tag', ['Leads', 'Appts Booked', 'Showed', 'Offers Made', 'Contracts'].every(x => has(d, '>' + x + '<')));
+    ok('with the board current, no stand-in list: his deals sit in his pay buckets, Seller Two (AM on a 10/20 closing) earned at the 10% owed on it', !has(d, 'Your paid deals') && has(d.slice(d.indexOf('Closed — earned')), 'Seller Two') && has(d, '$811'));
     const strip = h.slice(h.indexOf('Today &amp; tomorrow'), h.indexOf('Scorecard'));
     ok('the strip: his rows today and tomorrow, soonest first, on the sheet\'s clock', has(strip, '(2)') && has(strip, 'Today 2:30 PM') && has(strip, 'Tomorrow 1:00 PM') && strip.indexOf('Lead o1') < strip.indexOf('Lead o3'));
     ok('...not next week, not another AM\'s', !has(strip, 'Lead o4') && !has(strip, 'Lead o5'));
@@ -283,7 +281,7 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     const a = await boot(andrew(fullRaw())), j = await boot(jordan(fullRaw())), ah = a.view(), jh = j.view();
     ok('the top line leads both phones, in the sheet\'s number', inOrder(ah, ['Contracts Signed', 'Appts Set']) && inOrder(jh, ['Contracts Signed', 'Offers Sent']) && has(tileBy(ah, 'Contracts Signed'), 'lm-t-val">0.8<') && has(tileBy(jh, 'Contracts Signed'), '🎯 <b>1</b>'));
     ok('New Lead and Follow-Up Offers print as counts, Andrew\'s and Jordan\'s alike', has(tileBy(ah, 'New Lead Offers'), 'lm-t-val">3<') && has(tileBy(ah, 'Follow-Up Offers'), 'lm-t-val">4<') && has(tileBy(jh, 'New Lead Offers'), 'lm-t-val">3<') && has(tileBy(jh, 'Follow-Up Offers'), 'lm-t-val">4<'));
-    ok('the top line keeps pending, closed and fell beside it, on Andrew\'s with no dollar', has(tileBy(ah, 'Contracts Signed'), '5 pending, 1 closed, 2 fell') && !has(ah, '$'));
+    ok('the top line keeps pending, closed and fell beside it, on Andrew\'s as on Jordan\'s', has(tileBy(ah, 'Contracts Signed'), '5 pending, 1 closed, 2 fell'));
     ok('...and Jordan\'s, off a Note with no fee in it, adds none of its own: the deck prints the routine\'s Note and computes no figure', has(tileBy(jh, 'Contracts Signed'), '5 pending, 1 closed, 2 fell') && !has(tileBy(jh, 'Contracts Signed'), '$'));
     ok('Conversations on the list is the lens tile, once, with Dials alone left in Activity', count(ah, />Conversations ≥75s</g) === 1 && has(a.go('', 'month').slice(a.go('', 'month').indexOf('<h2>Activity')), '>Dials<') && !has(a.go('', 'month').slice(a.go('', 'month').indexOf('<h2>Activity')), 'Conversations'));
     a.go('');
@@ -316,8 +314,9 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     const both = fee(), at = both['Role Scorecard'].findIndex(r => r[3] === 'A13');
     both['Role Scorecard'][at] = sc(A, 'lm', 'A13', 0.75, { N: 3, Target: 1, 'Target Status': 'behind', Label: 'Contracts Signed', Note: NOTE.replace('$11,111', '$22,222') });
     const a = await boot(andrew(both)), ah = a.view(), ap = a.go('kpi-A13');
-    ok('the wall: a fee on Andrew\'s top line Note, were the routine to slip one in, is dropped on the tile and its page', !has(ah, '$') && !has(ap, '$') && !has(ah, '22,222') && has(tileBy(ah, 'Contracts Signed'), 'lm-t-val">0.8<'));
-    ok('pay stays hidden on both: no money stat, the plan not set', !has(j.go(''), 'lm-cstat') && !has(ah, 'lm-cstat') && has(j.go(''), 'Pay plan not set') && has(ah, 'Pay plan not set'));
+    ok('a fee on Andrew\'s top line Note prints on his tile and its page, as Jordan\'s does (12/9)', has(tileBy(ah, 'Contracts Signed'), '$22,222') && has(ap, '$22,222') && has(tileBy(ah, 'Contracts Signed'), 'lm-t-val">0.8<'));
+    ok('...and Jordan\'s fee never reaches Andrew\'s wire, nor Andrew\'s Jordan\'s', !has(JSON.stringify(andrew(both)), '11,111') && !has(JSON.stringify(jordan(both)), '22,222'));
+    ok('pay on for both: each phone its own money stats', has(j.go(''), 'lm-cstat') && has(ah, 'lm-cstat') && !has(j.go(''), 'Pay plan not set') && !has(ah, 'Pay plan not set'));
   }
 
   console.log('A DEAL NO RUN HAS READ YET');
@@ -326,22 +325,19 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     const one = (await boot(lag(andrew(fullRaw()), 1))).go('deals', 'month'), two = (await boot(lag(jordan(fullRaw()), 2))).go('deals', 'month');
     ok('the Deals page says so under the funnel, where the count would show', has(one, '1 deal the last run did not read · not counted') && has(two, '2 deals the last run did not read') && one.indexOf('lm-funnel') < one.indexOf('did not read'));
     ok('no such rows, or an old endpoint: nothing prints', !has((await boot(lag(andrew(fullRaw()), 0))).go('deals', 'month'), 'did not read') && !has((await boot(andrew(fullRaw()))).go('deals', 'month'), 'did not read'));
-    ok('the wall: the line holds no word and no figure of ours', !WALL.test('1 deal the last run did not read · not counted') && !has(one, '$'));
+    ok('the line holds no word and no figure of ours', !WALL.test('1 deal the last run did not read · not counted'));
     ok('a same-day booking counts, so the line makes no promise of the next run', !has(one, 'next morning run'));
   }
 
-  console.log("THE WALL ON ANDREW'S NEW TILES");
+  console.log("ANDREW'S NEW TILES PRINT THE SHEET'S TEXT, AS JORDAN'S DO (12/9)");
   {
     const salt = fullRaw(), row = id => salt['Role Scorecard'].findIndex(r => r[3] === id);
-    salt['Role Scorecard'][row('A11')] = sc(A, 'lm', 'A11', 3, { Label: 'New Lead Offers $9,999', Note: 'offers at $9,999', Source: 'offer $9,999' });
-    salt['Role Scorecard'][row('A12')] = sc(A, 'lm', 'A12', 4, { Label: 'Follow-Up $9,999', Note: 'a $9,999 follow-up' });
-    salt['Role Scorecard'][row('A13')] = sc(A, 'lm', 'A13', 0.75, { Target: 1, 'Target Status': 'behind', Label: 'Contracts $43,210', Note: '2 closed, $43,210' });
-    const P = await boot(andrew(salt)), h = P.view(), pages = ['', 'kpi-A11', 'kpi-A12', 'kpi-A13'].map(m => P.go(m));
-    ok('a salted Label falls back to LM_KPI\'s name', has(tileBy(h, 'New Lead Offers'), 'lm-t-val">3<') && has(tileBy(h, 'Follow-Up Offers'), 'lm-t-val">4<') && has(tileBy(h, 'Contracts Signed'), 'lm-t-val">0.8<'));
-    ok('a salted Note, a dollar or the word, is dropped on the tile and its page', pages.every(x => !has(x, '$') && !has(x, '9,999') && !has(x, '43,210') && !has(x, 'offers at')));
-    ok('a tile the filter leaves bare still stands', has(tileBy(h, 'Contracts Signed'), 'lm-tile lm-behind'));
+    salt['Role Scorecard'][row('A13')] = sc(A, 'lm', 'A13', 0.75, { Target: 1, 'Target Status': 'behind', Label: 'Contracts Signed', Note: '2 closed, $43,210' });
+    const P = await boot(andrew(salt)), h = P.view();
+    ok('his Note prints whole, on the tile and its page', has(tileBy(h, 'Contracts Signed'), '2 closed, $43,210') && has(P.go('kpi-A13'), '2 closed, $43,210'));
+    ok('the tile keeps its colour', has(tileBy(h, 'Contracts Signed'), 'lm-tile lm-behind'));
     const F = await boot(andrew(fullRaw()));
-    ok('his plain Note on New Lead Offers holds the word, so it is dropped: the filter stays as it was', !has(F.view(), 'of 7 offers'));
+    ok('his plain Note on New Lead Offers prints', has(F.view(), 'of 7 offers'));
     ok('LM_KPI holds no figure of ours for him: names and coach text are bare of a dollar and past the name, of the words', ['A11', 'A12', 'A13'].every(id => { const d = F.run('LM_KPI.' + id); return !/\$/.test(d.label) && !WALL.test(d.coach); }));
     ok('none of his new tiles formats money', ['A11', 'A12', 'A13', 'J11', 'J12', 'J13'].every(id => F.run('LM_KPI.' + id + '.fmt') === 'num'));
   }
@@ -382,8 +378,10 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('Andrew cannot open a J page by hash, Jordan an A page', !has(a.go('kpi-J3'), 'lm-big') && has(a.view(), 'lm-tiles') && !has(j.go('kpi-A1'), 'lm-big') && has(j.view(), 'lm-tiles'));
     ok('Andrew has no My book', has(a.go('book'), 'lm-tiles') && !has(a.view(), 'My book'));
     ok('A9 opens for Andrew though it is not a tile (his lever names it)', has(a.go('kpi-A9'), 'Lead Qualification and Comparables'));
-    const c = a.charts.length; a.go('kpi-A1'); a.go('deals'); a.go('book'); a.go('nope');
-    ok('no chart on a view route', a.charts.length === c);
+    const c = a.charts.length; a.go('kpi-A1');
+    ok('a scorecard page mounts its history chart', a.charts.length === c + 1);
+    const c2 = a.charts.length; a.go('deals'); a.go('book'); a.go('nope');
+    ok('no chart on any other view route', a.charts.length === c2);
     const hash = await boot(andrew(fullRaw()), { hash: '#e=https://script.google.com/macros/s/AKx/exec&t=tok&r=lm&m=kpi-A1&lens=week' });
     ok('a saved #m=kpi-A1 opens it on boot', has(hash.view(), 'lm-big'));
     const low = await boot(andrew(fullRaw()), { hash: '#e=https://script.google.com/macros/s/AKx/exec&t=tok&r=lm&m=kpi-a1' });
@@ -421,7 +419,9 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('each carries its number from Role Scorecard', has(f, 'lm-scen-now">85% · target 80%<') && has(f, 'lm-scen-now">0 · target 0<'));
     ok('a stale one among two says so', has(f, 'Cadence behind 3 · target not set · source stale'));
     ok('AM levers: 5.1 to offer, clear 5.1, MAO, walkthrough status, offer→contract', ['1 business day', 'Clear 5.1', 'MAO within ±5%', 'Walkthrough status same day', 'Offer→contract'].every(x => has(g, x)));
-    ok('no dollars on either, and it says why', !has(f, '$') && !has(g, '$') && has(f, 'Pay plan not set') && has(g, 'Pay plan not set'));
+    ok('Make More Money: your money on both, each at his own rate (Andrew 10%, Jordan 20%), the buckets one tap away', has(f, 'Your money · 10% of each new deal') && has(g, 'Your money · 20% of each new deal') && has(f, "'potential')") && has(g, "'earned')") && !has(f, 'Pay plan not set') && !has(g, 'Pay plan not set'));
+    const lv = x => x.slice(x.indexOf('lm-foc lever'));
+    ok('...and the levers under it carry no dollar (the dollar levers wait on a per-role ruling)', !has(lv(f), '$') && !has(lv(g), '$'));
     const evalIn = (P, pay, code) => P.run('(function(p){var M=lmRoleAttach(LMGamify.gamify(LMEngine.buildModel(p)),p);' + code + '})')(clone(pay));
     const keys = evalIn(a, Object.assign(andrew(fullRaw()), { payPlanSet: true, splitRate: 0.1 }), 'return lmLevers(lmFocus(M),M).map(function(l){return l.key;}).join();');
     ok('the pay queue dropped close, onedeal, dormant (' + keys + ')', !/close|onedeal|dormant/.test(keys) && keys.split(',').length >= 8);
@@ -449,23 +449,17 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('the streak line never names speed, even when speed has the best streak', !/speed/i.test(line) && has(line, 'dials pace'));
   }
 
-  console.log('A SALTED TASK ON ANDREW\'S PHONE');
+  console.log('A TASK WITH A FIGURE: WHOLE ON BOTH PHONES (12/9)');
   {
     const TH = ['task_id', 'date', 'owner', 'visibility', 'status', 'kind', 'lead', 'ask', 'why', 'priority', 'due'];
     const t = (id, owner, ask, why) => [id, YDAY, owner, 'team', 'open', 'follow-up', 'Lead ' + id, ask, why, 2, ''];
     /* attached after scoping, as Code-LM.gs does: the scoper never carries Tasks */
     const withTasks = (p, rows) => { p.tabs.Tasks = [TH, ...rows]; p.tabs.Review = [['flag_id']]; return p; };
-    const rows = o => [t('t1', o, 'Tell the seller the $200k stands', 'Seller said $185,000. Firm at $1.2M, and $ 95,500.50 before that'), t('t2', o, 'Pull comps at $/sqft for the block', 'Text him about the $9k gap'), t('t3', o, 'Her listing agent\'s contract ends Friday', 'She said so on the call')];
+    const rows = o => [t('t1', o, 'Tell the seller the $200k stands', 'Seller said $185,000'), t('t3', o, 'Her listing agent\'s contract ends Friday', 'She said so on the call')];
     const P = await boot(withTasks(andrew(fullRaw()), rows(A))), h = P.go('tasks');
-    ok('no dollar figure prints', !/\$\s?\d/.test(h));
-    ok('each one is masked in place, so the sentence still reads', has(h, 'Tell the seller the [figure] stands') && has(h, 'Seller said [figure]. Firm at [figure], and [figure] before that') && has(h, 'about the [figure] gap'));
-    ok('the flag form repeats the ask with the figure masked', has(h, "label:'Tell the seller the [figure] stands'") && !has(h, "label:'Tell the seller the $200k"));
-    ok('a rate is his work, not a figure: $/sqft stands', has(h, 'Pull comps at $/sqft'));
-    ok('the task survives whole: plain English stands, three rows, none dropped', has(h, 'contract ends Friday') && (h.match(/class="lm-task-ask"/g) || []).length === 3);
-    const bad = []; LENSES.forEach(l => ROUTES.filter(m => m !== 'tasks').forEach(m => { const x = P.go(m, l).replace(LM_COUNT_NAMES, ''); if (WALL.test(x)) bad.push(l + ':' + m); }));
-    ok('every other route stays bare with those tasks attached' + (bad.length ? ' ' + bad.slice(0, 4) : ''), bad.length === 0);
     const J2 = await boot(withTasks(jordan(fullRaw()), rows(J)));
-    ok('an AM reads his own task whole', has(J2.go('tasks'), 'Tell the seller the $200k stands'));
+    ok('Andrew reads his own task whole, as Jordan reads his', has(h, 'Tell the seller the $200k stands') && has(h, 'Seller said $185,000') && has(J2.go('tasks'), 'Tell the seller the $200k stands'));
+    ok('two rows each, none dropped', (h.match(/class="lm-task-ask"/g) || []).length === 2);
   }
 
   console.log('SHEET TEXT THAT LOOKS LIKE A PROTOTYPE KEY');
@@ -473,7 +467,7 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     for (const bad of ['constructor', '__proto__', 'Constructor']) {
       const raw = fullRaw(); raw['Deal Board'] = raw['Deal Board'].map(x => x[0] === 'o1' ? x.map((v, i) => i === 7 ? bad : v) : x);
       const P = await boot(andrew(raw)), d = P.go('deals');
-      ok('an AM cell reading ' + bad + ': his Deals page renders, and groups it', !has(d, 'RENDER ERROR') && has(d, 'With ' + bad + ' (1)'));
+      ok('an AM cell reading ' + bad + ': his Deals page renders, and names it', !has(d, 'RENDER ERROR') && has(d, 'with ' + bad));
     }
     for (const bad of ['constructor', '__proto__', 'toString']) {
       const raw = fullRaw(); raw['Deal Board'] = raw['Deal Board'].map(x => x[0] === 'o3' ? x.map((v, i) => i === 0 ? bad : v) : x);
@@ -486,7 +480,7 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
   console.log('A RENAMED BOARD COLUMN, ON THE PHONE');
   {
     const ren = (from, to) => { const raw = fullRaw(); raw['Deal Board'][0] = raw['Deal Board'][0].map(c => c === from ? to : c); return raw; };
-    const staleDeals = async (raw, who) => { const P = await boot(who(raw)); return [has(P.view(), 'Deals &amp; Pipeline — source stale →'), has(P.go('deals'), STALE), !has(P.go('deals'), '0 deals'), !has(P.go('deals'), 'Nothing with the AM')].every(Boolean); };
+    const staleDeals = async (raw, who) => { const P = await boot(who(raw)); return [has(P.view(), 'Deals &amp; Pipeline — source stale'), has(P.go('deals'), STALE), !has(P.go('deals'), '0 deals'), !has(P.go('deals'), 'No deals on your board')].every(Boolean); };
     ok('LM renamed: Andrew says source stale, not 0 deals', await staleDeals(ren('LM', 'Lead Manager'), andrew));
     ok('AM renamed: Jordan says source stale, not 0 deals', await staleDeals(ren('AM', 'Acq Mgr'), jordan));
     ok('Opp ID, by case alone: both say it', await staleDeals(ren('Opp ID', 'Opp Id'), andrew) && await staleDeals(ren('Opp ID', 'Opp Id'), jordan));
@@ -500,12 +494,14 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
   {
     const mine = () => { const raw = liveRaw(); raw.Contracts.push(['', '10/20/2026', '', 'Signed', J, MF, 'Seller Mine', 'P9', '', '', 'c9', 'op-c9']); return raw; };
     const j = await boot(jordan(mine())), d = j.go('deals');
-    ok('his page keeps the deal names, labelled as his LM deals off the tabs', has(d, 'Your LM deals') && has(d, 'from the Contracts and Offers tabs, not the board') && has(d, 'Seller Mine'));
-    ok('...with the board still saying source stale, and no dollar', has(d, STALE) && !has(d, '$'));
+    ok('his page keeps the deal names, in his pay buckets, with the board still saying source stale', has(d, 'Seller Mine') && has(d, 'Projected — pre-contract') && has(d, STALE));
     const a = await boot(andrew(mine()));
-    ok('an LM never gets those lists', !has(a.go('deals'), 'Your LM deals'));
-    const raw = mine(); Object.assign(raw, { 'Deal Board': fullRaw()['Deal Board'] });
-    ok('a current board takes the page back', !has((await boot(jordan(raw))).go('deals'), 'Your LM deals'));
+    ok('an LM gets the same lists, his own deals in them', has(a.go('deals'), 'Projected — pre-contract') && has(a.go('deals'), 'Seller One') && !has(a.go('deals'), 'Seller Mine'));
+    const off = jordan(mine()); off.payPlanSet = false;
+    const o = (await boot(off)).go('deals');
+    ok('pay off: the same names stand in under their own label', has(o, 'Your paid deals') && has(o, 'from the Contracts and Offers tabs, not the board') && has(o, 'Seller Mine'));
+    const raw = mine(); Object.assign(raw, { 'Deal Board': fullRaw()['Deal Board'] }); const offB = jordan(raw); offB.payPlanSet = false;
+    ok('a current board takes the page back', !has((await boot(offB)).go('deals'), 'Your paid deals'));
   }
 
   console.log('A LENS TAP STAYS PUT');
@@ -590,7 +586,7 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
         ok(name + ', ' + who.split(' ')[0] + ': the same Deals page', D.VIEWS.lm().html.replace(/\s+/g, ' ') === P.go('deals').replace(/\s+/g, ' '));
       }
       route.c = A + '~week~offersMade';
-      ok(name + ': Michael sees what Andrew sees', has(D.VIEWS.lm().html, 'NOT ON THIS PHONE'));
+      ok(name + ': Michael sees what Andrew sees: his own Offers Made page', has(D.VIEWS.lm().html, 'lm-big') && !has(D.VIEWS.lm().html, 'NOT ON THIS PHONE'));
     }
     global.Date = RealDate;
   }
