@@ -1,8 +1,8 @@
 /* 12/9: pay per person, the two phones mirrored, each person's own start date.
  * Runs the REAL apps-script/Code-LM.gs on an in-memory workbook, feeds each person's payload to the REAL engine and to lm.html on a
  * stub DOM, and checks:
- *   - the rate rule: LM 10%, AM 20% on a deal signed on or after 10/30/2026, earlier AM deals pay the AM nothing (10% if also LM),
- *     never stacked;
+ *   - the rate rule (Michael 11/4, 12/9): the AM's 20% starts with the deal signed 10/30/2026; every earlier deal, as AM or as LM,
+ *     stays at 10%; a closing with no signed date is an earlier deal; the LM gets 10%; never stacked;
  *   - no leak: Andrew's payload carries no rate, share or fee of Jordan's, and the reverse; no fee on a deal the person is not paid on;
  *   - Today & tomorrow: each phone lists only that person's own board rows for today and tomorrow;
  *   - start dates: two people with different Team Start Dates each count and draw from their own date only;
@@ -61,14 +61,14 @@ function raw() {
     Offers: [OH, ['11/2/2026', '', 'Made', A, J, 'Seller K1', 'P1', 'k1'], ['12/4/2026', '', 'Made', A, J, 'Seller K8', 'P8', 'k8']],
     Contracts: [KH,
       ['', '11/5/2026', '', 'Signed', A, J, 'Seller K1', 'P1', 'k1', 'op1', FEE.k1],    // after the cutoff: Andrew 10%, Jordan 20%
-      ['', '10/20/2026', '', 'Signed', A, J, 'Seller K2', 'P2', 'k2', 'op2', FEE.k2],   // before it: Andrew 10%, Jordan (AM only) nothing
+      ['', '10/20/2026', '', 'Signed', A, J, 'Seller K2', 'P2', 'k2', 'op2', FEE.k2],   // before it: Andrew 10%, Jordan (AM) the 10% owed on it
       ['', '6/10/2026', '', 'Signed', J, MF, 'Seller K3', 'P3', 'k3', 'op3', FEE.k3],   // Jordan's LM deal before the reorg: 10%
       ['', '11/12/2026', '', 'Signed', J, J, 'Seller K4', 'P4', 'k4', 'op4', FEE.k4],   // Jordan both LM and AM, after: 20%, never 30%
       ['', '10/30/2026', '', 'Signed', MF, J, 'Seller K5', 'P5', 'k5', 'op5', FEE.k5],  // the cutoff day itself: 20%
       ['', '11/20/2026', '', 'Signed', MF, MF, 'Seller K6', 'P6', 'k6', 'op6', FEE.k6], // nobody's here
       ['', '10/29/2026', '', 'Signed', J, J, 'Seller K7', 'P7', 'k7', 'op7', FEE.k7]],  // both, the day before: the LM's 10%
     Closings: [CH, ['7/20/2026', FEE.k3, J, MF, MF, 'Seller K3', 'P3', 'k3', FEE.k3],
-      ['11/25/2026', FEE.c9, MF, J, MF, 'Seller C9', 'P9', 'c9', FEE.c9]],                // AM on a closing with no signed date to read: not paid
+      ['11/25/2026', FEE.c9, MF, J, MF, 'Seller C9', 'P9', 'c9', FEE.c9]],                // AM on a closing with no signed date: an earlier deal, 10%
     Pipeline: [pad({ 23: 'Stage', 24: 'id', 25: 'Fee' }), ...['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7'].map(k => pad({ 23: k === 'k4' ? 'Under Contract' : '', 24: k, 25: FEE[k] }))],
     'Goals & Assumptions': [['Average Wholesale Profit Per Deal ($)', 10000]],
     'LM Targets': [['Metric', 'Lens', 'Person', 'Target', 'Note']],
@@ -128,15 +128,15 @@ const AS_OF = '12/8/2026 10:00:00';
     ok('Jordan: AM 20% on a deal signed after 10/30 (k1)', jg.rates.k1 === 0.2);
     ok('...and on the cutoff day itself (k5)', jg.rates.k5 === 0.2);
     ok('...and on an open offer not signed yet: it can only sign past the cutoff (k8)', jg.rates.k8 === 0.2);
-    ok('an AM-only deal signed before the cutoff pays him nothing, so it is not in his rates (k2)', !('k2' in jg.rates));
+    ok('an AM deal signed before the cutoff stays at the 10% owed on it (k2)', jg.rates.k2 === 0.1);
     ok('his pre-reorg LM deal stays at the 10% owed on it (k3)', jg.rates.k3 === 0.1);
     ok('no stacking: LM and AM after the cutoff is 20%, not 30% (k4)', jg.rates.k4 === 0.2);
     ok('LM and AM the day before the cutoff is the LM\'s 10% (k7)', jg.rates.k7 === 0.1);
-    ok('a closing he is AM of with no signed date to read is not paid at the AM rate (c9)', !('c9' in jg.rates));
+    ok('a closing he is AM of with no signed date is an earlier deal: 10%, never 20% (c9)', jg.rates.c9 === 0.1);
     ok('nobody\'s deal is in either (k6)', !('k6' in jg.rates) && !('k6' in ag.rates));
     const r = E.payRate_;
-    ok('payRate_: the rule on its own', r({ lm: true, am: false, signed: '2026-11-01' }) === 0.1 && r({ lm: false, am: true, signed: '2026-10-30' }) === 0.2 && r({ lm: false, am: true, signed: '2026-10-29' }) === 0 &&
-      r({ lm: true, am: true, signed: '2026-10-29' }) === 0.1 && r({ lm: true, am: true, signed: '2026-12-01' }) === 0.2 && r({ lm: false, am: true, signed: '' }) === 0.2 && r({ lm: false, am: true, signed: '', closed: true }) === 0);
+    ok('payRate_: the rule on its own', r({ lm: true, am: false, signed: '2026-11-01' }) === 0.1 && r({ lm: false, am: true, signed: '2026-10-30' }) === 0.2 && r({ lm: false, am: true, signed: '2026-10-29' }) === 0.1 &&
+      r({ lm: true, am: true, signed: '2026-10-29' }) === 0.1 && r({ lm: true, am: true, signed: '2026-12-01' }) === 0.2 && r({ lm: false, am: true, signed: '' }) === 0.2 && r({ lm: false, am: true, signed: '', closed: true }) === 0.1 && r({ lm: false, am: false, signed: '2026-12-01' }) === 0);
     const off = endpoint(raw()); off.PAY_PLAN_SET = false;
     const og = off.GET(TOK.jordan);
     ok('kill switch: no rates, no split, and money only on his LM deals', og.payPlanSet === false && og.rates === null && og.splitRate === null && Object.keys(og.fees).sort().join() === 'k3,k4,k7');
@@ -147,17 +147,18 @@ const AS_OF = '12/8/2026 10:00:00';
     ok('Andrew\'s rates are all 10%: no 20% anywhere in his wire', Object.values(ag.rates).every(v => v === 0.1) && !/"[^"]*":0\.2\b/.test(awire));
     ok('Andrew\'s fees are his deals only', Object.keys(ag.fees).sort().join() === 'k1,k2');
     ok('Andrew\'s wire holds no fee of a deal he is not on (k3 k4 k5 k6 k7 c9)', ['k3', 'k4', 'k5', 'k6', 'k7', 'c9'].every(k => !has(awire, String(FEE[k]))));
-    ok('Jordan\'s fees are the deals he is paid on, never k2 or k6', Object.keys(jg.fees).sort().join() === 'k1,k3,k4,k5,k7');
-    ok('Jordan\'s wire holds no fee of k2 (AM before the cutoff), k6 or c9', ['k2', 'k6', 'c9'].every(k => !has(jwire, String(FEE[k]))));
-    ok('...his k2 row still ships, tagged AM, its gross blank', rowOf(jg.tabs.Contracts, 'k2')[col(jg.tabs.Contracts, '_as')] === 'AM' && rowOf(jg.tabs.Contracts, 'k2')[col(jg.tabs.Contracts, 'Gross Assignment Fee (derived)')] === '');
-    ok('...and the c9 closing ships with its money blank', rowOf(jg.tabs.Closings, 'c9')[col(jg.tabs.Closings, 'Revenue')] === '');
+    ok('Jordan\'s fees are the deals he is LM or AM on, never k6', Object.keys(jg.fees).sort().join() === 'k1,k2,k3,k4,k5,k7');
+    ok('Jordan\'s wire holds no fee of k6, the deal he is not on', !has(jwire, String(FEE.k6)));
+    ok('...his k2 row ships tagged AM with its gross: he is paid on it', rowOf(jg.tabs.Contracts, 'k2')[col(jg.tabs.Contracts, '_as')] === 'AM' && rowOf(jg.tabs.Contracts, 'k2')[col(jg.tabs.Contracts, 'Gross Assignment Fee (derived)')] === FEE.k2);
+    ok('...and the c9 closing ships with its money', rowOf(jg.tabs.Closings, 'c9')[col(jg.tabs.Closings, 'Revenue')] === FEE.c9);
+    ok('...and Andrew\'s wire holds no row of c9 or k6 at all', !has(awire, 'Seller C9') && !has(awire, 'Seller K6'));
     ok('no payload names a rate key for anyone else', ['rates', 'splitRate'].every(k => k in ag && k in jg) && !/amRate|lmRate|otherRate|AM_RATE|LM_RATE/.test(awire + jwire));
     ok('Deal Board Value never ships', !has(awire, '7000') && !has(jwire, '7000'));
     ok('Role Scorecard: each payload has its own rows only', ag.tabs['Role Scorecard'].slice(1).every(r => r[1] === A) && jg.tabs['Role Scorecard'].slice(1).every(r => r[1] === J));
     const am = ENG.buildModel(ag, AS_OF), jm = ENG.buildModel(jg, AS_OF);
     ok('the engine prices each deal at its own rate: Jordan\'s k4 earmarked at 20%, his k3 earned at 10%', jm.comp.earmarkedDeals.some(d => d.name === 'Seller K4' && d.cut === FEE.k4 * 0.2) && jm.comp.earnedDeals.some(d => d.name === 'Seller K3' && d.cut === FEE.k3 * 0.1));
-    ok('...Andrew\'s k1 and k2 at 10%, Jordan\'s k1 at 20%, k2 not his', am.comp.projectedDeals.map(d => d.name + ':' + d.cut).sort().join() === 'Seller K1:' + FEE.k1 * 0.1 + ',Seller K2:' + FEE.k2 * 0.1 &&
-      jm.comp.projectedDeals.some(d => d.name === 'Seller K1' && d.cut === FEE.k1 * 0.2) && !jm.comp.projectedDeals.some(d => d.name === 'Seller K2'));
+    ok('...Andrew\'s k1 and k2 at 10%; Jordan\'s k1 at 20%, his k2 (before the cutoff) at 10%; c9 earned at 10%', am.comp.projectedDeals.map(d => d.name + ':' + d.cut).sort().join() === 'Seller K1:' + FEE.k1 * 0.1 + ',Seller K2:' + FEE.k2 * 0.1 &&
+      jm.comp.projectedDeals.some(d => d.name === 'Seller K1' && d.cut === FEE.k1 * 0.2) && jm.comp.projectedDeals.some(d => d.name === 'Seller K2' && d.cut === FEE.k2 * 0.1) && jm.comp.earnedDeals.some(d => d.name === 'Seller C9' && d.rate === 0.1));
     ok('Potential: the open offer at each person\'s own rate', am.comp.potential === 10000 * 0.1 && jm.comp.potential === 10000 * 0.2);
   }
 

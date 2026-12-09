@@ -64,8 +64,8 @@
  *     row tagged `_as` with the role it is theirs by,
  *   • their Role Scorecard rows by Person, and their Deal Board rows by the LM
  *     or AM column their Team role allows (D2), never the board's Value, and
- *   • the fee of a deal only where they are paid on it: its LM, or its AM on a deal
- *     signed on or after AM_RATE_FROM (see PAY below), with their own rate per deal.
+ *   • the fee of a deal only where they are paid on it, as its LM or its AM (see PAY
+ *     below), with their own rate per deal.
  * Once the Team Deals tab has rows (P0d), a deal row ships only to a person attached
  * to that deal: owner or follower on its Acquisitions opportunity, or, for the one day
  * after the run, a row of theirs on a brand-new lead no run has read yet (11/3). See teamDeals_.
@@ -91,9 +91,9 @@
  * PAY (Michael 12/9: "Andrew gets 10% of the money, just as Jordan did as LM. Jordan
  * gets 20% as AM. They should not know each other's numbers."; 11/4: the AM's 20%
  * starts with the deal signed 10/30/2026, every earlier deal stays at the 10% owed on
- * it). One rate per deal, never stacked (payRate_): the AM on a deal signed on or
- * after AM_RATE_FROM is paid AM_RATE; otherwise its LM is paid LM_RATE; otherwise
- * nothing. Each payload carries the caller's own rate per deal (`rates`, by contact)
+ * it, as AM or as LM). One rate per deal, never stacked (payRate_): the AM on a deal
+ * signed on or after AM_RATE_FROM, or not signed yet, is paid AM_RATE; the AM on an
+ * earlier deal, and the LM on any deal, is paid LM_RATE; anyone else nothing. Each payload carries the caller's own rate per deal (`rates`, by contact)
  * and their rate on a new deal (`splitRate`): never another person's share, rate, or
  * a fee on a deal the caller is not paid on. PAY_PLAN_SET is the kill switch: false
  * ships `payPlanSet:false`, no rates, and money on LM deals alone (D-5, before 12/9).
@@ -151,7 +151,7 @@ function tasksSS_() { return SpreadsheetApp.openById(SHEET_ID); }
 var PAY_PLAN_SET = true;        // Michael 12/9: pay is on. false = the D-5 kill switch: pay hidden, money on LM deals alone
 var LM_RATE = 0.10;            // the LM's share of a deal's gross fee (Andrew; Jordan on his deals as LM)
 var AM_RATE = 0.20;            // the AM's share, on a deal signed on or after AM_RATE_FROM (Michael 11/4)
-var AM_RATE_FROM = '2026-10-30';   // the first signed day paid at AM_RATE, script time zone. Earlier deals stay at the LM's 10%
+var AM_RATE_FROM = '2026-10-30';   // the first signed day paid at AM_RATE, script time zone. Earlier deals stay at 10%, as AM or LM
 
 /* LM-safe, person-attributed tabs and the 0-based column holding the person's
    name. `cols` (optional) caps how many leading columns ship — used to drop a
@@ -497,16 +497,16 @@ function moneyCols_(header, width) {
 }
 function blank_(row, cols) { cols.forEach(function (c) { row[c] = ''; }); }
 
-/* ── PAY (Michael 12/9) ── One rate per deal, never stacked: the AM on a deal signed on or after AM_RATE_FROM is paid AM_RATE,
-   otherwise the LM is paid LM_RATE, otherwise nobody here is. A person who is both LM and AM on a deal signed from the cutoff is paid
-   AM_RATE alone. `d` is what the person's scoped tabs say of one deal: lm / am (a row tagged so on Offers, Contracts or Closings), signed
-   (its earliest Signed Date on Contracts, 'YYYY-MM-DD'), closed (a Closings row of theirs). A deal not signed yet can only sign from
-   today, past the cutoff, so its AM is paid AM_RATE; a closing with no signed date to read pays the LM rule alone, so an old deal
-   can never take the AM's rate for want of a date. With PAY_PLAN_SET false only the LM is paid: the money scoping of D-5. */
+/* ── PAY (Michael 11/4, reconfirmed 12/9) ── One rate per deal, never stacked. The AM's 20% (AM_RATE) starts with the deal signed
+   AM_RATE_FROM; "all past deals stick to the 10%" (LM_RATE), as AM or as LM: the AM on a deal signed before the cutoff is paid 10%, and
+   so is a closing of theirs with no signed date to read, which is an earlier deal. A deal not signed yet can only sign from today, past
+   the cutoff, so its AM is paid 20%. The LM is paid 10% on any deal. Both LM and AM on one deal: the AM's rate alone. Anyone else: 0.
+   `d` is what the person's scoped tabs say of one deal: lm / am (a row tagged so on Offers, Contracts or Closings), signed (its earliest
+   Signed Date on Contracts, 'YYYY-MM-DD'), closed (a Closings row of theirs). With PAY_PLAN_SET false only the LM is paid: D-5's scoping. */
 function payRate_(d) {
   if (PAY_PLAN_SET && d.am) {
-    if (d.signed) { if (d.signed >= AM_RATE_FROM) return AM_RATE; }
-    else if (!d.closed) return AM_RATE;
+    if (d.signed ? d.signed >= AM_RATE_FROM : !d.closed) return AM_RATE;
+    return LM_RATE;
   }
   return d.lm ? LM_RATE : 0;
 }

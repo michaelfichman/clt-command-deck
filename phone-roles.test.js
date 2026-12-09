@@ -255,7 +255,7 @@ const ROUTES = ['', 'deals', 'focus', 'tasks', 'book', 'calls', 'conversations',
     ok('red is the board\'s own cell, red rows first', count(list, /lm-rd red/g) === 1 && list.indexOf('Lead o1') < list.indexOf('Lead o4') && list.indexOf('lm-rd red') < list.indexOf('Lead o4'));
     ok('no colour on Next Contact (NCD is parked)', !/next contact[^<]*<\/[a-z]+><\/div><div class="lm-rmetric lm-rd red/.test(list.replace('next contact 11/5</div></div><div class="lm-rmetric lm-rd red', '')) && !/class="[^"]*(late|red)[^"]*"[^>]*>[^<]*next contact/.test(list));
     ok('the whole funnel, as on Andrew\'s: offers and contracts by the AM tag', ['Leads', 'Appts Booked', 'Showed', 'Offers Made', 'Contracts'].every(x => has(d, '>' + x + '<')));
-    ok('the old LM deal lists are gone', !has(d, 'Seller Two'));
+    ok('with the board current, no stand-in list: his deals sit in his pay buckets, Seller Two (AM on a 10/20 closing) earned at the 10% owed on it', !has(d, 'Your paid deals') && has(d.slice(d.indexOf('Closed — earned')), 'Seller Two') && has(d, '$811'));
     const strip = h.slice(h.indexOf('Today &amp; tomorrow'), h.indexOf('Scorecard'));
     ok('the strip: his rows today and tomorrow, soonest first, on the sheet\'s clock', has(strip, '(2)') && has(strip, 'Today 2:30 PM') && has(strip, 'Tomorrow 1:00 PM') && strip.indexOf('Lead o1') < strip.indexOf('Lead o3'));
     ok('...not next week, not another AM\'s', !has(strip, 'Lead o4') && !has(strip, 'Lead o5'));

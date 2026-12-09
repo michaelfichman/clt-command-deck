@@ -11,7 +11,7 @@ const lmMin=v=>(v==null||isNaN(v))?'—':(Math.round(v*10)/10).toLocaleString()+
 const lmSpd=v=>(v==null||isNaN(v))?'—':Math.round(v).toLocaleString()+' min';
 const lmPctF=v=>(v==null||isNaN(v))?'—':(v*100).toFixed(0)+'%';
 const lmMoney=v=>'$'+Math.round(v||0).toLocaleString();
-/* PAY (Michael 12/9): LM 10%, AM 20% on a deal signed from 10/30/2026, one rate per deal, each person their own. Every pay figure on
+/* PAY (Michael 11/4, 12/9): LM 10%; AM 20% on a deal signed from 10/30/2026, 10% on earlier ones; one rate per deal, each person their own. Every pay figure on
    the phone and the owner preview still sits behind this one switch, the endpoint's kill switch. It must be a literal true: an endpoint
    from before D1 sends no flag, and hides pay too. The figures are computed in M.comp, at each deal's own rate. */
 const lmPayOn=M=>!!M&&M.payPlanSet===true;

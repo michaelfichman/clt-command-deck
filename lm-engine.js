@@ -395,8 +395,8 @@
     rows.forEach(function (r) { if (r.contactId && (hasRole(r, 'LM') || hasRole(r, 'AM'))) mine[r.contactId] = true; });
     return mine;
   }
-  /* PAY (Michael 12/9). With `rates` (Code-LM.gs payRates_: the person's own rate per deal, by contact) a deal pays at its own rate: LM 10%,
-     AM 20% on a deal signed from 10/30/2026, never stacked. A deal is in when it has a rate AND a row tagged LM or AM on this payload, so the
+  /* PAY (Michael 11/4, 12/9). With `rates` (Code-LM.gs payRates_: the person's own rate per deal, by contact) a deal pays at its own rate:
+     AM 20% on a deal signed from 10/30/2026, every earlier deal 10% as AM or LM, the LM 10%, never stacked. A deal is in when it has a rate AND a row tagged LM or AM on this payload, so the
      team rule still holds here for any payload. ALL its rows stay in: filtering rows by tag would drop the Closed or Cancelled someone else
      logged, and the deal would change bucket. Without `rates` (an endpoint from before 12/9) money follows the LM role at `splitRate`, as D-5 had it. */
   function comp(ds) {

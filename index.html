@@ -761,9 +761,9 @@ function scopeToLM(RAW, person){
   {const CL=RAW['Closings'];tabs['Closings']=null;if(CL&&CL.length){const h=CL[0],cci=ix(h,'Contact ID'),bi=ix(h,'Booker (LM)'),ai=ix(h,'AM'),di=ix(h,'DM'),money=moneyCols(h),o=[h.concat(['_as'])],has=(r,i)=>i>-1&&norm(r[i])===want;
     for(let i=1;i<CL.length;i++){const k=cci>-1?CL[i][cci]:'';if(deals&&!onDeal(deals,'',k,want))continue;const lm=has(CL[i],bi)||(!!k&&mine[k]===1),tag=(lm?['LM']:[]).concat(has(CL[i],ai)?['AM']:[],has(CL[i],di)?['DM']:[]).join(',');if(!tag)continue;const r=CL[i].slice();if(!lm&&!has(CL[i],ai))money.forEach(m=>{r[m]='';});r.push(tag);o.push(r);}
     tabs['Closings']=o;}}
-  // PAY, the twins of payRate_, payRates_ and payBlank_: one rate per deal, never stacked
+  // PAY, the twins of payRate_, payRates_ and payBlank_: one rate per deal, never stacked. AM 20% from the deal signed 10/30 (or unsigned), every earlier deal 10% as AM or LM
   const txt=x=>String(x==null?'':x).trim(),dayOf=v=>{if(typeof v==='string'){const q=v.trim();if(/^\d{4}-\d{2}-\d{2}$/.test(q))return q;if(!q)return '';}const ms=sheetMs(v);if(isNaN(ms))return '';const d=new Date(ms),z=n=>(n<10?'0':'')+n;return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());};
-  const payRate=d=>{if(PAY_PLAN_SET&&d.am){if(d.signed){if(d.signed>=AM_RATE_FROM)return AM_RATE;}else if(!d.closed)return AM_RATE;}return d.lm?LM_RATE:0;};
+  const payRate=d=>{if(PAY_PLAN_SET&&d.am)return (d.signed?d.signed>=AM_RATE_FROM:!d.closed)?AM_RATE:LM_RATE;return d.lm?LM_RATE:0;};
   const rates={};{const by=Object.create(null),at=c=>by[c]||(by[c]={lm:false,am:false,signed:'',closed:false});
     ['Offers','Contracts','Closings'].forEach(n=>{const t=tabs[n];if(!t||t.length<2)return;const ci=t[0].indexOf('Contact ID'),as=t[0].indexOf('_as');if(ci<0||as<0)return;
       for(let i=1;i<t.length;i++){const cid=txt(t[i][ci]),tg=String(t[i][as]==null?'':t[i][as]).split(',');if(!cid)continue;if(tg.includes('LM'))at(cid).lm=true;if(tg.includes('AM'))at(cid).am=true;if(n==='Closings'&&(tg.includes('LM')||tg.includes('AM')))at(cid).closed=true;}});

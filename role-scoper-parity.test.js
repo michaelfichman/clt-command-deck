@@ -59,7 +59,7 @@ const RAW = {
   Contracts: [['Sent Date', 'Signed Date', 'Disposition Date', 'Outcome', 'Booker (LM)', 'AM', 'Contact Name', 'Property Address', 'Phone', 'Email', 'Contact ID', 'Opportunity ID', 'Gap Sent→Sign', 'Gap Sign→Close', 'Gap Sign→Cancellation', 'Gross Assignment Fee (derived)', 'Derived-gross note (documentation only — read by nothing)'],
     ['', '5/12/2026', '', 'Signed', J, M, 'Seller One', '', '', '', 'C1', 'op1', '', '', '', 71111, 'NOTE-1'],
     ['', '1/27/2026', '1/27/2026', 'Closed', M, M, 'Seller Closed', '', '', '', 'MC1', 'op9', '', '', '', 35555, 'NOTE-2'],
-    ['', '6/18/2026', '', 'Signed', A, J, 'Seller Andrew', '', '', '', 'AC1', 'op3', '', '', '', 41111, 'NOTE-3'],    // AM row: the gross must not reach Jordan
+    ['', '6/18/2026', '', 'Signed', A, J, 'Seller Andrew', '', '', '', 'AC1', 'op3', '', '', '', 41111, 'NOTE-3'],    // AM row before the cutoff: Jordan's 10% (Michael 11/4, 12/9)
     ['', '5/20/2026', '', 'Signed', J, M, 'Seller Match', '', '', '', 'C2', 'op2', '', '', '', 12222, 'NOTE-4']],
   Calls: [['Date', 'User', 'Total Calls', 'Inbound Calls', 'Outbound Calls', 'Total Talk Time (min)', 'Inbound Talk Time (min)', 'Outbound Talk Time (min)'],
     ['6/17/2026', J, 61, 0, 61, 16.8, 0, 16.8], ['6/17/2026', M, 1, 0, 1, 4.8, 0, 4.8], ['6/17/2026', 'ALEX', 1, 1, 0, 0.1, 0.1, 0], ['6/17/2026', A, 33, 0, 33, 9, 0, 9]],
@@ -73,8 +73,8 @@ const RAW = {
   Closings: [['Closed Date', 'Revenue', 'Booker (LM)', 'AM', 'DM', 'Contact Name', 'Property Address', 'Phone', 'Email', 'Contact ID', 'Gross Assignment Fee (derived)'],
     ['6/22/2026', 71111, J, M, M, 'Seller One', '', '', '', 'C1', 71111],
     ['1/27/2026', 35555, M, M, M, 'Seller Closed', '', '', '', 'MC1', 35555],
-    ['6/23/2026', 41111, A, J, M, 'Seller Andrew', '', '', '', 'AC1', 41111],              // AM on the closing: his row, no money
-    ['6/24/2026', 31111, M, M, J, 'Seller Dispo', '', '', '', 'DM1', 31111],               // DM on the closing: same
+    ['6/23/2026', 41111, A, J, M, 'Seller Andrew', '', '', '', 'AC1', 41111],              // AM on the closing: his row, his 10%
+    ['6/24/2026', 31111, M, M, J, 'Seller Dispo', '', '', '', 'DM1', 31111],               // DM on the closing: his row, no money
     ['6/25/2026', 12222, M, M, M, 'Seller Match', '', '', '', 'C2', 12222]],               // Booker Michael, on Jordan's LM contract: the old contract match
   'Marketing Spend': [['Month', 'Channel', 'Spend'], ['6/1/2026', 'Google Ads', 54321]]
 };
@@ -121,17 +121,17 @@ ok('Offers: both rows on D1, the Declined blank', of(P.tabs.Offers, 'Contact ID'
 ok('Offers: Michael A1 absent', of(P.tabs.Offers, 'Contact ID', 'A1').length === 0);
 ok('Offers: Michael-booked, Jordan AM ships tagged AM', of(P.tabs.Offers, 'Contact ID', 'B1')[0].slice(-1)[0] === 'AM');
 ok('Contracts: his three, Michael MC1 absent', rows(P.tabs.Contracts).map(r => r[10]).join() === 'C1,AC1,C2');
-ok('Contracts: AM row\'s gross + note blanked, his LM row\'s kept', of(P.tabs.Contracts, 'Contact ID', 'AC1')[0][15] === '' && of(P.tabs.Contracts, 'Contact ID', 'AC1')[0][16] === '' && of(P.tabs.Contracts, 'Contact ID', 'C1')[0][15] === 71111);
+ok('Contracts: his AM row before the cutoff keeps its gross (his 10%), as his LM row does', of(P.tabs.Contracts, 'Contact ID', 'AC1')[0][15] === 41111 && of(P.tabs.Contracts, 'Contact ID', 'C1')[0][15] === 71111 && P.rates.AC1 === 0.1 && P.rates.C1 === 0.1);
 ok('Closings: LM, AM and DM rows tagged, the contract match kept, Michael\'s own absent', rows(P.tabs.Closings).map(r => r.slice(-1)[0]).join() === 'LM,AM,DM,LM');
-ok('Closings: money only on the LM row', of(P.tabs.Closings, 'Contact ID', 'C1')[0][1] === 71111 && ['AC1', 'DM1'].every(c => of(P.tabs.Closings, 'Contact ID', c)[0][1] === '' && of(P.tabs.Closings, 'Contact ID', c)[0][10] === ''));
+ok('Closings: money on his LM and AM rows, never the DM row', of(P.tabs.Closings, 'Contact ID', 'C1')[0][1] === 71111 && of(P.tabs.Closings, 'Contact ID', 'AC1')[0][1] === 41111 && of(P.tabs.Closings, 'Contact ID', 'DM1')[0][1] === '' && of(P.tabs.Closings, 'Contact ID', 'DM1')[0][10] === '' && !('DM1' in P.rates));
 ok('Team: LM or AM as a whole word (Realm Lead, Owner, Partner out)', rows(P.tabs.Team).map(r => r[0]).join() === J + ',' + A + ',Sample Am');
 ok('Speed ships A:Y (25 cols; the side block stays out)', P.tabs['Speed to Lead'][0].length === 25 && blob.indexOf('SIDE-BLOCK-CELL') === -1);
 ok('Speed rows carry First Touch value', rows(P.tabs['Speed to Lead'])[0][15] === 9.4);
 ok('fee on his LM deal = 71111, the stage ships', P.fees.C1 === 71111 && P.stages.C1 === 'Under Contract');
-ok('no fee on an AM deal, none on Michael\'s', !('AC1' in P.fees) && !('MC1' in P.fees) && !('AC1' in P.stages));
+ok('his AM deal AC1 carries its fee and stage (his 10%); Michael\'s MC1 carries neither, nor a rate', P.fees.AC1 === 888888 && P.stages.AC1 === 'Under Contract' && !('MC1' in P.fees) && !('MC1' in P.rates));
 ok('goals.avgWholesaleFee = 20000', P.goals.avgWholesaleFee === 20000);
 ok('goals: no annual revenue', P.goals.annualRevenueGoal === undefined);
-ok('deep scan: no 777111 / 777222 / 999999 / 888888 / 35555 / 31111 / 41111 / 54321', ['777111', '777222', '999999', '888888', '35555', '31111', '41111', '54321'].every(s => blob.indexOf(s) === -1));
+ok('deep scan: no 777111 / 777222 / 999999 / 35555 / 31111 / 54321 (41111 and 888888 are his AM deal\'s, paid since 12/9)', ['777111', '777222', '999999', '35555', '31111', '54321'].every(s => blob.indexOf(s) === -1));
 ok('lmTargets: his rows + blank-Person rows, never Andrew\'s', P.lmTargets.every(t => t.Person !== A) && P.lmTargets.some(t => t.Person === J) && P.lmTargets.some(t => t.Metric === 'qualifying'));
 ok('Role Scorecard: his rows only, every column', rows(P.tabs['Role Scorecard']).map(r => r[3]).join() === 'J3' && P.tabs['Role Scorecard'][0].length === 13);
 ok('Deal Board: the first 11 columns plus _as, by name, in order', same(P.tabs['Deal Board'][0], BOARD_H.slice(0, 11).concat(['_as'])));
