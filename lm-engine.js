@@ -324,7 +324,26 @@
 
     return { calls: calls, leads: leads, appts: appts, offers: offers, contracts: contracts, closings: closings,
       fees: payload.fees || {}, stages: payload.stages || {}, goals: payload.goals || {}, splitRate: payload.splitRate || 0.10, person: payload.person,
+      rates: (payload.rates && typeof payload.rates === 'object') ? payload.rates : null,
+      start: startOf(T.Team, payload.person),
       teamRole: String(payload.teamRole || ''), dealRole: dealRole, payPlanSet: payload.payPlanSet === true };
+  }
+
+  /* The person's own Start Date from the Team tab (Name | ... | Start Date), start of that day. null when the tab, the row or the cell is
+     missing: the deck then starts at their first activity, as before. One rule for every person, whatever their role. */
+  function startOf(team, person) {
+    if (!Array.isArray(team) || team.length < 2) return null;
+    var h = colIndexer(team[0]), ni = h('Name'), si = h('Start Date'), want = String(person == null ? '' : person).trim().toLowerCase();
+    if (ni < 0 || si < 0 || !want) return null;
+    for (var i = 1; i < team.length; i++) {
+      if (String(team[i][ni] == null ? '' : team[i][ni]).trim().toLowerCase() !== want) continue;
+      var c = team[i][si], d = null;
+      if (typeof c === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(c.trim())) {   // a date cell shipped as ISO: its day on the sheet's clock, not this device's
+        try { var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(c)); d = new Date(+p.slice(0, 4), +p.slice(5, 7) - 1, +p.slice(8, 10)); } catch (e) { d = parseDate(c); }
+      } else d = parseDate(typeof c === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.trim()) ? (+c.slice(5, 7)) + '/' + (+c.slice(8, 10)) + '/' + c.slice(0, 4) : c);
+      return d && !isNaN(d.getTime()) ? sod(d) : null;
+    }
+    return null;
   }
 
   /* ---------------- opportunity resolution (latest status wins) ---------------- */
@@ -370,15 +389,23 @@
     rows.forEach(function (r) { if (r.contactId && hasRole(r, 'LM')) mine[r.contactId] = true; });
     return mine;
   }
-  /* MONEY FOLLOWS THE LM ROLE (D-5): an AM row adds no fee, no bucket, no offer. A deal is theirs
-     when any of its rows is tagged LM, and ALL its rows stay in: filtering rows by tag would drop
-     the Closed or Cancelled someone else logged, and the deal would change bucket.
-     The pay views are hidden behind payPlanSet (lm-view.js); the figures stay computed for that day. */
+  /* The contacts a tab gives the person any role on: a row tagged LM or AM. */
+  function roleContacts(rows) {
+    var mine = {};
+    rows.forEach(function (r) { if (r.contactId && (hasRole(r, 'LM') || hasRole(r, 'AM'))) mine[r.contactId] = true; });
+    return mine;
+  }
+  /* PAY (Michael 12/9). With `rates` (Code-LM.gs payRates_: the person's own rate per deal, by contact) a deal pays at its own rate: LM 10%,
+     AM 20% on a deal signed from 10/30/2026, never stacked. A deal is in when it has a rate AND a row tagged LM or AM on this payload, so the
+     team rule still holds here for any payload. ALL its rows stay in: filtering rows by tag would drop the Closed or Cancelled someone else
+     logged, and the deal would change bucket. Without `rates` (an endpoint from before 12/9) money follows the LM role at `splitRate`, as D-5 had it. */
   function comp(ds) {
-    var split = ds.splitRate, avgFee = +ds.goals.avgWholesaleFee || 0, stages = ds.stages || {};
+    var split = ds.splitRate, avgFee = +ds.goals.avgWholesaleFee || 0, stages = ds.stages || {}, rates = ds.rates;
     var lmDeals = lmContacts(ds.contracts), lmOffers = lmContacts(ds.offers);
-    var contracts = ds.contracts.filter(function (r) { return lmDeals[r.contactId]; });
-    var offers = ds.offers.filter(function (r) { return lmOffers[r.contactId]; });
+    var roleDeals = roleContacts(ds.contracts), roleOffers = roleContacts(ds.offers);
+    function rateOf(id) { return rates ? (+rates[id] || 0) : split; }
+    var contracts = ds.contracts.filter(function (r) { return rates ? (roleDeals[r.contactId] && rateOf(r.contactId) > 0) : lmDeals[r.contactId]; });
+    var offers = ds.offers.filter(function (r) { return rates ? (roleOffers[r.contactId] && rateOf(r.contactId) > 0) : lmOffers[r.contactId]; });
     var resC = resolveByContact(contracts, ['dispo', 'signed']);
     var earned = 0, earmarked = 0, projected = 0, earnedDeals = [], earmarkedDeals = [], projectedDeals = [], rateErrors = [];
     // Derived GROSS per contact, straight off the Contracts tab's computed column.
@@ -391,16 +418,16 @@
     // EARNED — actual closed revenue from the LIVE Closings tab (×split on GROSS). Live on row-add.
     // An AM or DM closing keeps its place in closedIds below and adds nothing here.
     (ds.closings || []).forEach(function (c) {
-      if (!hasRole(c, 'LM')) return;
+      if (rates ? !((hasRole(c, 'LM') || hasRole(c, 'AM')) && rateOf(c.contactId) > 0) : !hasRole(c, 'LM')) return;
       var rev = +c.revenue || 0; if (!rev && !c.contactId) return;
       if (c.grossErr) { rateErrors.push({ name: c.name || c.contactId, stage: 'closed', msg: c.grossErr }); return; }
-      var base = (c.gross != null ? c.gross : rev);
-      var ec = base * split; earned += ec;
-      earnedDeals.push({ name: c.name || c.contactId, fee: base, net: rev, partner: base > rev, cut: ec, stage: 'closed' });
+      var base = (c.gross != null ? c.gross : rev), cr = rateOf(c.contactId);
+      var ec = base * cr; earned += ec;
+      earnedDeals.push({ name: c.name || c.contactId, fee: base, net: rev, partner: base > rev, cut: ec, rate: cr, stage: 'closed' });
     });
     var closedIds = {}; (ds.closings || []).forEach(function (c) { if (c.contactId) closedIds[c.contactId] = true; });
     Object.keys(resC).forEach(function (id) {
-      var st = (resC[id].row.outcome || '').toLowerCase(), nm = resC[id].row.name, stg = stages[id] || '', realFee = +ds.fees[id] || 0;
+      var st = (resC[id].row.outcome || '').toLowerCase(), nm = resC[id].row.name, stg = stages[id] || '', realFee = +ds.fees[id] || 0, dr = rateOf(id);
       if (st === 'closed' || closedIds[id]) return;      // EARNED is sourced from the Closings tab
       if (st === 'signed') {
         // The split is on GROSS: prefer the sheet's derived gross, fall back to the stashed net.
@@ -408,9 +435,9 @@
         if (g && g.err) { rateErrors.push({ name: nm, stage: stg || 'signed', msg: g.err }); return; }
         var base = (g && g.v != null) ? g.v : realFee;
         // EARMARKED — signed AND dispo "Under Contract": the one bucket that needs the nightly stash (stage + real fee).
-        if (underContract(stg)) { var mc = base * split; earmarked += mc; earmarkedDeals.push({ name: nm, fee: base, net: realFee, partner: base > realFee, cut: mc, stage: stg }); }
+        if (underContract(stg)) { var mc = base * dr; earmarked += mc; earmarkedDeals.push({ name: nm, fee: base, net: realFee, partner: base > realFee, cut: mc, rate: dr, stage: stg }); }
         // PROJECTED — signed, not yet locked: LIVE from the Contracts tab. Use the real fee if the routine has stashed it, else the avg fee so a just-added deal prices immediately.
-        else { var pf = base || avgFee, pc = pf * split; projected += pc; projectedDeals.push({ name: nm, fee: pf, net: realFee, partner: realFee > 0 && pf > realFee, cut: pc, stage: stg || 'pre-contract', est: !realFee }); }
+        else { var pf = base || avgFee, pc = pf * dr; projected += pc; projectedDeals.push({ name: nm, fee: pf, net: realFee, partner: realFee > 0 && pf > realFee, cut: pc, rate: dr, stage: stg || 'pre-contract', est: !realFee }); }
       }
       // cancelled → 0
     });
@@ -419,9 +446,9 @@
     var resO = resolveByContact(offers, ['dispo', 'made']);
     var openOffers = [];
     Object.keys(resO).forEach(function (id) {
-      if ((resO[id].row.outcome || '').toLowerCase() === 'made' && !contractIds[id]) openOffers.push({ name: resO[id].row.name, property: resO[id].row.property, contactId: id, est: avgFee * split });
+      if ((resO[id].row.outcome || '').toLowerCase() === 'made' && !contractIds[id]) openOffers.push({ name: resO[id].row.name, property: resO[id].row.property, contactId: id, rate: rateOf(id), est: avgFee * rateOf(id) });
     });
-    var potential = openOffers.length * avgFee * split;
+    var potential = openOffers.reduce(function (s, o) { return s + o.est; }, 0);
     return {
       split: split, avgFee: avgFee,
       earned: earned, earmarked: earmarked, projected: projected, potential: potential,
@@ -460,19 +487,22 @@
       speed: (function () { var s = (payload.tabs['Speed to Lead'] || [['']]); var si = colIndexer(s[0]); var ci = si('Speed First Touch'); if (ci < 0) ci = si('Speed (Min)'); return rowsOf(s).map(function (r) { var raw = String(r[ci] == null ? '' : r[ci]).replace(/,/g, '').trim(); return { date: parseDate(r[si('Lead Created At')]), value: raw === '' ? null : +raw }; }).filter(function (x) { return x.date && x.value != null && isFinite(x.value); }); })()
     };
 
-    // The LM's global start: earliest activity across ALL core series. Every
-    // graph's x-axis anchors here, so a metric whose first event came later
-    // (e.g. first contract in May) still plots the same periods as the rest.
-    var LO = null;
-    ['calls', 'leads', 'booked', 'showed', 'offersMade', 'signed'].forEach(function (k) {
+    // THE PERSON'S START (Michael 12/9: "Andrew should reflect his own start date, as Jordan reflects his"). Their own Team-tab Start
+    // Date, the same rule for every person: no point before it counts toward any lens, average, comparison, streak or record, and no
+    // bucket before it is drawn. With no Start Date, their earliest activity across ALL core series, as before. Every graph's x-axis
+    // anchors here, so a metric whose first event came later (e.g. first contract in May) still plots the same periods as the rest.
+    var START = ds.start, LO = START;
+    if (START) Object.keys(P).forEach(function (k) { P[k] = P[k].filter(function (x) { return x.date && x.date >= START; }); });
+    if (!LO) ['calls', 'leads', 'booked', 'showed', 'offersMade', 'signed'].forEach(function (k) {
       var s = dataSpan(P[k]); if (s.lo && (!LO || s.lo < LO)) LO = s.lo;
     });
 
-    var speedRecs = (function () { var s = (payload.tabs['Speed to Lead'] || [['']]); var si = colIndexer(s[0]); var ci = si('Speed First Touch'); if (ci < 0) ci = si('Speed (Min)'); var chi = si('First Touch Channel'); var vi = si('Connected (Y/N)'), bi = si('Connect Basis'); return rowsOf(s).map(function (r) { var raw = String(r[ci] == null ? '' : r[ci]).replace(/,/g, '').trim(); return { date: parseDate(r[si('Lead Created At')]), name: r[si('Contact Name')], source: r[si('Lead Source')], channel: chi < 0 ? '' : (r[chi] || ''), conn: vi < 0 ? '' : (r[vi] || ''), basis: bi < 0 ? '' : (r[bi] || ''), speed: raw === '' ? null : +raw }; }).filter(function (x) { return x.date && x.speed != null && isFinite(x.speed); }); })();
+    var speedRecs0 = (function () { var s = (payload.tabs['Speed to Lead'] || [['']]); var si = colIndexer(s[0]); var ci = si('Speed First Touch'); if (ci < 0) ci = si('Speed (Min)'); var chi = si('First Touch Channel'); var vi = si('Connected (Y/N)'), bi = si('Connect Basis'); return rowsOf(s).map(function (r) { var raw = String(r[ci] == null ? '' : r[ci]).replace(/,/g, '').trim(); return { date: parseDate(r[si('Lead Created At')]), name: r[si('Contact Name')], source: r[si('Lead Source')], channel: chi < 0 ? '' : (r[chi] || ''), conn: vi < 0 ? '' : (r[vi] || ''), basis: bi < 0 ? '' : (r[bi] || ''), speed: raw === '' ? null : +raw }; }).filter(function (x) { return x.date && x.speed != null && isFinite(x.speed); }); })();
+    var speedRecs = START ? speedRecs0.filter(function (r) { return r.date >= START; }) : speedRecs0;
     P.attemptedLeads = speedRecs.map(function (r) { return { date: r.date, value: 1 }; });
     // Reached's base: every Speed row created in the window, touched or not. Its reaches come off
     // the same rows, so it cannot pass 100%; over the Leads tab (another writer, another scope) it read 400%.
-    P.speedLeads = (function () { var s = (payload.tabs['Speed to Lead'] || [['']]); var si = colIndexer(s[0]); return rowsOf(s).map(function (r) { return { date: parseDate(r[si('Lead Created At')]), value: 1 }; }).filter(function (x) { return x.date; }); })();
+    P.speedLeads = (function () { var s = (payload.tabs['Speed to Lead'] || [['']]); var si = colIndexer(s[0]); return rowsOf(s).map(function (r) { return { date: parseDate(r[si('Lead Created At')]), value: 1 }; }).filter(function (x) { return x.date && (!START || x.date >= START); }); })();
     P.reachedLeads = speedRecs.filter(function (r) { return r.conn === 'Y'; }).map(function (r) { return { date: r.date, value: 1 }; });
 
     var lenses = {};
@@ -554,13 +584,14 @@
 
     return { person: ds.person, asOf: asOf, lenses: lenses, comp: comp(ds),
       teamRole: ds.teamRole, dealRole: ds.dealRole, payPlanSet: ds.payPlanSet,
+      startDate: START || null,           // their Team Start Date; lm-view falls back to first activity
       series: P,                          // raw per-metric point series (Part 3 reads these)
       records: { leads: ds.leads, appts: ds.appts, offers: ds.offers, contracts: ds.contracts, speed: speedRecs },
       lmTargets: payload.lmTargets || [] };
   }
 
   var API = { buildModel: buildModel, parse: parse, metricLens: metricLens, ratioLens: ratioLens, lensWindow: lensWindow, priorWindow: priorWindow, shiftAsOf: shiftAsOf, trailingBar: trailingBar, parseDate: parseDate, comp: comp, LENSES: LENSES,
-    paceState: paceState, lowerIsBetter: lowerIsBetter, hasRole: hasRole,
+    startOf: startOf, paceState: paceState, lowerIsBetter: lowerIsBetter, hasRole: hasRole,
     aggIn: aggIn, dataSpan: dataSpan, sod: sod, eod: eod, addDays: addDays, mondayOf: mondayOf, lastDay: lastDay, anchorFor: anchorFor, latestDay: latestDay };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.LMEngine = API;

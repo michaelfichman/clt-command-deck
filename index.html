@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="lm-view.css?v=49">
+<link rel="stylesheet" href="lm-view.css?v=50">
 <style>
 /* ── CLT BUYERS BRAND × FUTURIST TERMINAL ──
    brand blue #0070B0 (from logo) → live spectrum #1B9DE2 → #3FD0FF on deep blue-black */
@@ -283,9 +283,9 @@ td.wrap{white-space:normal;min-width:150px} td.wrap.fit{min-width:0} td.wrap b.m
 </div></nav>
 
 <!-- LM Scoreboard engine (framework-free; validated by lm-engine.test/lm-gamify.test) -->
-<script src="lm-engine.js?v=49"></script>
-<script src="lm-gamify.js?v=49"></script>
-<script src="lm-view.js?v=49"></script>
+<script src="lm-engine.js?v=50"></script>
+<script src="lm-gamify.js?v=50"></script>
+<script src="lm-view.js?v=50"></script>
 
 <script>
 /* ═══════════ CONFIG ═══════════ */
@@ -617,7 +617,7 @@ function partnerPanel(m){
     <p class="sub">Rev-share paid on the HUD, so the partner's cut never enters CLT Buyers. No upfront spend ⇒ ROAS is undefined by construction — reported here instead of in the ROAS table.</p>
     <div class="head-metric" style="margin-top:8px">
       <span class="hm-big">${fmtK(x.rev)}</span>
-      <span class="hm-side">net contribution to CLT Buyers<br>LM split: pay plan not set</span></div>
+      <span class="hm-side">net contribution to CLT Buyers<br>LM split: 10% (AM 20% on deals signed from 10/30/2026)</span></div>
     <div class="tbl" style="margin-top:12px"><table>
       <tr><th>Metric</th><th class="num">${esc(x.c)}</th><th class="num">Paid channels</th></tr>
       <tr><td>Lead → close</td><td class="num">${x.l2c!=null?pct(x.l2c):'—'}</td><td class="num">${paidL2C!=null?pct(paidL2C):'—'}</td></tr>
@@ -704,13 +704,14 @@ function insightsActivity(m){const out=[];
    Turns the raw owner tabs (RAW) into the exact LM-payload shape lm-engine
    consumes, scoped to one person. Mirrors Code-LM.gs line-for-line so the
    in-deck numbers match the phone exactly: same role tags, same blanked money,
-   same `teamRole` and `payPlanSet` (role-scoper-parity.test.js runs the two side by
-   side). Pay stays hidden here too (D-5), even though the owner may see dollars:
-   this view is the preview of what the person sees. With a Team Deals tab to go by,
+   same `teamRole`, `payPlanSet` and per-deal `rates` (role-scoper-parity.test.js runs the
+   two side by side). Pay follows the same rule as the phone (Michael 12/9: LM 10%, AM 20% on
+   a deal signed from 10/30/2026, one rate per deal): this view is the preview of what the person sees. With a Team Deals tab to go by,
    a deal row reaches a person only if they are attached to it (P0d, teamDealsOf), or,
    for the day of the stamp, if it sits on a brand-new lead no run has read (newSinceRun). */
 function scopeToLM(RAW, person){
-  const PAY_PLAN_SET=false;       // same switch as Code-LM.gs: flip the two together
+  const PAY_PLAN_SET=true;        // same switch as Code-LM.gs: flip the two together
+  const LM_RATE=0.10,AM_RATE=0.20,AM_RATE_FROM='2026-10-30';   // the twins of Code-LM.gs's pay constants
   const MONEY=/revenue|fee|gross|profit|cost/i;
   const norm=x=>String(x==null?'':x).trim().toLowerCase();
   const ix=(h,n)=>h.findIndex(c=>String(c).trim().toLowerCase()===n.toLowerCase());
@@ -720,22 +721,21 @@ function scopeToLM(RAW, person){
   // single-attribution tab: header + rows where attr col == person (optionally cap width)
   const single=(name,attr,cols)=>{const t=RAW[name];if(!t||!t.length)return null;const ai=ix(t[0],attr),w=cols||t[0].length;const o=[t[0].slice(0,w)];for(let i=1;i<t.length;i++)if(ai>-1&&norm(t[i][ai])===want)o.push(t[i].slice(0,w));return o;};
   // deal tab: a row is the person's by Booker (LM) or AM, tagged `_as`; other rows on those contacts ride along with `_as` blank
-  // for the record lists, and money ships only on a deal they are the LM of
+  // for the record lists, and money ships only on a deal they are paid on (payBlank below)
   // a row on a deal the person is not attached to takes no tag, so it neither counts nor brings its contact's other rows along,
   // unless no run has read its card and its contact is a brand-new lead (fresh): the same-day booking keeps its tag, and its card rides on Team Deals
-  const roled=name=>{const t=RAW[name];if(!t||!t.length)return null;const h=t[0],bi=ix(h,'Booker (LM)'),ai=ix(h,'AM'),ci=ix(h,'Contact ID'),oi=ix(h,'Opportunity ID'),ids={},lmIds={},tags=[],money=moneyCols(h),o=[h.concat(['_as'])];
-    for(let i=1;i<t.length;i++){let lm=bi>-1&&norm(t[i][bi])===want,am=ai>-1&&norm(t[i][ai])===want;const k=t[i][ci],op=String(oi>-1&&t[i][oi]!=null?t[i][oi]:'').trim(),cid=String(k==null?'':k).trim();if((lm||am)&&deals&&!onDeal(deals,op,k,want)){const un=!teamCard(deals,op,k);if(un&&cid&&fresh[cid]===true)sameDay[op+'|'+cid]=[op,cid];else{if(un)notRead[cid||name+i]=1;lm=am=false;}}tags[i]=lm&&am?'LM,AM':lm?'LM':am?'AM':'';if(k&&tags[i])ids[k]=1;if(k&&lm)lmIds[k]=1;}
-    for(let i=1;i<t.length;i++){const k=t[i][ci];if(!tags[i]&&!(k&&ids[k]))continue;const r=t[i].slice();if(!(k&&lmIds[k])&&tags[i].indexOf('LM')<0)money.forEach(c=>{r[c]='';});r.push(tags[i]);o.push(r);}
+  const roled=name=>{const t=RAW[name];if(!t||!t.length)return null;const h=t[0],bi=ix(h,'Booker (LM)'),ai=ix(h,'AM'),ci=ix(h,'Contact ID'),oi=ix(h,'Opportunity ID'),ids={},tags=[],o=[h.concat(['_as'])];
+    for(let i=1;i<t.length;i++){let lm=bi>-1&&norm(t[i][bi])===want,am=ai>-1&&norm(t[i][ai])===want;const k=t[i][ci],op=String(oi>-1&&t[i][oi]!=null?t[i][oi]:'').trim(),cid=String(k==null?'':k).trim();if((lm||am)&&deals&&!onDeal(deals,op,k,want)){const un=!teamCard(deals,op,k);if(un&&cid&&fresh[cid]===true)sameDay[op+'|'+cid]=[op,cid];else{if(un)notRead[cid||name+i]=1;lm=am=false;}}tags[i]=lm&&am?'LM,AM':lm?'LM':am?'AM':'';if(k&&tags[i])ids[k]=1;}
+    for(let i=1;i<t.length;i++){const k=t[i][ci];if(!tags[i]&&!(k&&ids[k]))continue;const r=t[i].slice();r.push(tags[i]);o.push(r);}
     return o;};
   // Deal Board, the twin of scopeByRole_: a row is the person's by the LM or AM column their Team role allows, tagged `_as`.
   // Only these columns ship, by name, so Value never does. No LM or AM role is null: the phone says 'source stale', never 0 deals
   const BOARD_SHIP=['Opp ID','Lead','Pipeline','Stage','Days','Red','LM','AM','DM','Next Contact','Appt At'];
-  // A row tagged LM alone ships its Stage as the number: the words past it name offers and contracts. A renamed column for a role they hold is null, as a header-only board under a fresh stamp would read as a true 0
-  const stageNum=s=>{const m=String(s==null?'':s).match(/^\s*(\d+(?:\.\d+)?)/);return m?m[1]:'';};
+  // Stage ships as written on every row (12/9). A renamed column for a role they hold is null, as a header-only board under a fresh stamp would read as a true 0
   const board=roleCell=>{const t=RAW['Deal Board'];if(!t||!t.length)return null;const rc=String(roleCell==null?'':roleCell),isLM=/\bLM\b/i.test(rc),isAM=/\bAM\b/i.test(rc);if(!isLM&&!isAM)return null;
-    const h=t[0],cols=BOARD_SHIP.map(n=>ix(h,n)).filter(i=>i>-1),li=ix(h,'LM'),ai=ix(h,'AM'),si=ix(h,'Stage');if((isLM&&li<0)||(isAM&&ai<0))return null;
-    const pick=(r,lmOnly)=>cols.map(c=>lmOnly&&c===si?stageNum(r[c]):r[c]),o=[pick(h).concat(['_as'])];
-    for(let i=1;i<t.length;i++){const tag=[];if(isLM&&norm(t[i][li])===want)tag.push('LM');if(isAM&&norm(t[i][ai])===want)tag.push('AM');if(tag.length)o.push(pick(t[i],tag.join(',')==='LM').concat([tag.join(',')]));}
+    const h=t[0],cols=BOARD_SHIP.map(n=>ix(h,n)).filter(i=>i>-1),li=ix(h,'LM'),ai=ix(h,'AM');if((isLM&&li<0)||(isAM&&ai<0))return null;
+    const pick=r=>cols.map(c=>r[c]),o=[pick(h).concat(['_as'])];
+    for(let i=1;i<t.length;i++){const tag=[];if(isLM&&norm(t[i][li])===want)tag.push('LM');if(isAM&&norm(t[i][ai])===want)tag.push('AM');if(tag.length)o.push(pick(t[i]).concat([tag.join(',')]));}
     return o;};
   // the twin of dealBoardAsOf_: N2 under 'As Of', null when the tab, the stamp or every deal is gone
   const boardAsOf=()=>{const t=RAW['Deal Board'];if(!t||t.length<2)return null;const ai=ix(t[0],'As Of'),oi=ix(t[0],'Opp ID');if(ai<0||oi<0)return null;const c=t[1][ai];if(c==null||c==='')return null;return t.slice(1).some(r=>String(r[oi]==null?'':r[oi]).trim()!=='')?c:null;};
@@ -754,21 +754,31 @@ function scopeToLM(RAW, person){
   tabs['Deal Board']=board(teamRole);
   // the twin of teamDealsOf_: their cards, ids only, then the unread cards their same-day rows sit on. Header alone = the tab is live and they are on nothing
   tabs['Team Deals']=deals?[['Opp ID','Contact ID']].concat(deals.cards.filter(c=>c[2].includes(want)).map(c=>[c[0],c[1]]),Object.keys(sameDay).map(x=>sameDay[x])):null;
-  // the deals this person is the LM of: their Contracts rows tagged LM. The one definition of "mine" for money
+  // the deals this person is the LM of: their Contracts rows tagged LM. It tags a closing of theirs LM; which deals pay is payRates
   const fees={},stages={},mine={},c=tabs['Contracts'];
   if(c&&c.length>1){const ci=ix(c[0],'Contact ID'),as=c[0].indexOf('_as');for(let i=1;i<c.length;i++){const x=c[i][ci];if(x&&String(c[i][as]).split(',').indexOf('LM')>-1)mine[x]=1;}}
-  // Closings: by the role columns, tagged `_as`; money only on an LM row
+  // Closings: by the role columns, tagged `_as`; a DM-only row's money is blanked here, payBlank does the rest
   {const CL=RAW['Closings'];tabs['Closings']=null;if(CL&&CL.length){const h=CL[0],cci=ix(h,'Contact ID'),bi=ix(h,'Booker (LM)'),ai=ix(h,'AM'),di=ix(h,'DM'),money=moneyCols(h),o=[h.concat(['_as'])],has=(r,i)=>i>-1&&norm(r[i])===want;
-    for(let i=1;i<CL.length;i++){const k=cci>-1?CL[i][cci]:'';if(deals&&!onDeal(deals,'',k,want))continue;const lm=has(CL[i],bi)||(!!k&&mine[k]===1),tag=(lm?['LM']:[]).concat(has(CL[i],ai)?['AM']:[],has(CL[i],di)?['DM']:[]).join(',');if(!tag)continue;const r=CL[i].slice();if(!lm)money.forEach(m=>{r[m]='';});r.push(tag);o.push(r);}
+    for(let i=1;i<CL.length;i++){const k=cci>-1?CL[i][cci]:'';if(deals&&!onDeal(deals,'',k,want))continue;const lm=has(CL[i],bi)||(!!k&&mine[k]===1),tag=(lm?['LM']:[]).concat(has(CL[i],ai)?['AM']:[],has(CL[i],di)?['DM']:[]).join(',');if(!tag)continue;const r=CL[i].slice();if(!lm&&!has(CL[i],ai))money.forEach(m=>{r[m]='';});r.push(tag);o.push(r);}
     tabs['Closings']=o;}}
+  // PAY, the twins of payRate_, payRates_ and payBlank_: one rate per deal, never stacked
+  const txt=x=>String(x==null?'':x).trim(),dayOf=v=>{if(typeof v==='string'){const q=v.trim();if(/^\d{4}-\d{2}-\d{2}$/.test(q))return q;if(!q)return '';}const ms=sheetMs(v);if(isNaN(ms))return '';const d=new Date(ms),z=n=>(n<10?'0':'')+n;return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());};
+  const payRate=d=>{if(PAY_PLAN_SET&&d.am){if(d.signed){if(d.signed>=AM_RATE_FROM)return AM_RATE;}else if(!d.closed)return AM_RATE;}return d.lm?LM_RATE:0;};
+  const rates={};{const by=Object.create(null),at=c=>by[c]||(by[c]={lm:false,am:false,signed:'',closed:false});
+    ['Offers','Contracts','Closings'].forEach(n=>{const t=tabs[n];if(!t||t.length<2)return;const ci=t[0].indexOf('Contact ID'),as=t[0].indexOf('_as');if(ci<0||as<0)return;
+      for(let i=1;i<t.length;i++){const cid=txt(t[i][ci]),tg=String(t[i][as]==null?'':t[i][as]).split(',');if(!cid)continue;if(tg.includes('LM'))at(cid).lm=true;if(tg.includes('AM'))at(cid).am=true;if(n==='Closings'&&(tg.includes('LM')||tg.includes('AM')))at(cid).closed=true;}});
+    const k=tabs['Contracts'];if(k&&k.length>1){const kc=k[0].indexOf('Contact ID'),ks=k[0].indexOf('Signed Date');for(let j=1;kc>-1&&ks>-1&&j<k.length;j++){const x=txt(k[j][kc]),d=dayOf(k[j][ks]);if(x&&by[x]&&d&&(!by[x].signed||d<by[x].signed))by[x].signed=d;}}
+    Object.keys(by).forEach(x=>{const r=payRate(by[x]);if(r>0)rates[x]=r;});}
+  ['Appointments','Offers','Contracts','Closings'].forEach(n=>{const t=tabs[n];if(!t||t.length<2)return;const ci=t[0].indexOf('Contact ID'),as=t[0].indexOf('_as'),money=moneyCols(t[0]);if(!money.length)return;
+    for(let i=1;i<t.length;i++){const cid=ci>-1?txt(t[i][ci]):'',lm=as>-1&&String(t[i][as]).split(',').includes('LM');if(cid?!(rates[cid]>0):!lm)money.forEach(c=>{t[i][c]='';});}});
   const P=RAW['Pipeline'];
-  if(P&&P.length>1)for(let i=1;i<P.length;i++){const cid=P[i][24],fee=P[i][25];if(cid&&mine[cid]){fees[cid]=(typeof fee==='number'?fee:Number(fee)||0);stages[cid]=P[i][23]||'';}} // X=idx23 dispo stage, Y=idx24 contactId, Z=idx25 fee
+  if(P&&P.length>1)for(let i=1;i<P.length;i++){const cid=P[i][24],fee=P[i][25];if(cid&&rates[cid]>0){fees[cid]=(typeof fee==='number'?fee:Number(fee)||0);stages[cid]=P[i][23]||'';}} // X=idx23 dispo stage, Y=idx24 contactId, Z=idx25 fee
   // curated goals (allow-list; never revenue/profit/cost)
   const GA={'averagewholesaleprofitperdeal$':'avgWholesaleFee','leadappointment%':'leadToAppt','appointmentcontract%':'apptToContract','offercontract%':'offerToContract','contractclose%':'contractToClose','overallleadclose%':'leadToClose','leadappointment':'velLeadToAppt','appointmentoffer':'velApptToOffer','offercontract':'velOfferToContract','contractclose':'velContractToClose','totalcycletime':'velTotalCycle'};
   const goals={},g=RAW['Goals & Assumptions']||[];for(let i=0;i<g.length;i++){const k=GA[nl(g[i][0])];if(k)goals[k]=g[i][1];}
   // fixed targets: the person's rows plus blank-Person rows, as the phone gets them
   let lmTargets=[];const lt=RAW['LM Targets'];if(lt&&lt.length>1){const hd=lt[0];for(let i=1;i<lt.length;i++){const o={};for(let j=0;j<hd.length;j++)o[String(hd[j])]=lt[i][j];if(Object.prototype.hasOwnProperty.call(o,'Person')&&(norm(o.Person)===''||norm(o.Person)===want))lmTargets.push(o);}}
-  return Object.assign({ok:true,role:'lm',person,teamRole,payPlanSet:PAY_PLAN_SET,splitRate:PAY_PLAN_SET?0.10:null,dealBoardAsOf:boardAsOf(),tabs,fees,stages,goals,lmTargets},deals?{teamNotRead:Object.keys(notRead).length}:{});
+  return Object.assign({ok:true,role:'lm',person,teamRole,payPlanSet:PAY_PLAN_SET,splitRate:PAY_PLAN_SET?(/\bAM\b/i.test(teamRole)?AM_RATE:LM_RATE):null,rates:PAY_PLAN_SET?rates:null,dealBoardAsOf:boardAsOf(),tabs,fees,stages,goals,lmTargets},deals?{teamNotRead:Object.keys(notRead).length}:{});
 }
 /* Team Deals, the twin of teamDeals_ and onDeal_ in Code-LM.gs, read for the scoper and the owner's lanes. {opps, contacts, cards}, or null
    with no tab to go by (missing, no rows, a column renamed), and every reader then reads as it did before P0d. Names are lowercase, the way
@@ -804,7 +814,7 @@ function newSinceRun(D,RAW){const f=Object.create(null);if(!stampFresh(D))return
 const deckTabs=()=>lmRoleTabs({tabs:RAW||{}});
 /* Team order, never ranked. Only the people who hold a lane. The Owner's strip is deckStrips' own, and Partner has none. */
 const deckPeople=()=>lmTeam().map(name=>({name,lane:deckLane(name)})).filter(p=>p.lane==='LM'||p.lane==='AM');
-/* lmKpiText only scrubs for role LM, and the owner reads every word */
+/* lmKpiText prints the sheet's words for every role since 12/9; the owner reads every word */
 const deckKpiText=k=>lmKpiText({dealRole:'AM'},k);
 /* A1, the plan's stand-in for the old speed tile: the first LM's on-time share, one KPI, three places (tile, ticker, Activity). */
 function deckA1(R){const p=deckPeople().find(x=>x.lane==='LM'),k=lmKpi(p?R.score:null,p?p.name:'','A1'),st=lmKpiStatus(k);

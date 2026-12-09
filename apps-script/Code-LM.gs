@@ -31,21 +31,23 @@
  *     answer {"ok":false,"error":"unauthorized"}. For expire_rules (2026-10-21):
  *     the ROUTINE_TOKEN probe in apps-script/README.md §2 step 6 must answer
  *     with `expired_by_rule` and one `notes` line. For D1 (role scoping +
- *     kpi_feed): an LM GET must carry `teamRole` and `payPlanSet:false`, and
+ *     kpi_feed): an LM GET must carry `teamRole` and `payPlanSet`, and
  *     `?action=kpi_feed` with ROUTINE_TOKEN must answer ok:true while either
  *     LM token answers unauthorized (README §2 step 6). For D2 (Role Scorecard
  *     + Deal Board): an LM GET must carry the KEYS tabs['Role Scorecard'],
  *     tabs['Deal Board'] and dealBoardAsOf. They are null until P4's tabs
  *     exist; an absent key means the old version is still serving. Once the
  *     tab exists, tabs['Deal Board'][0] is 12 cells ending in `_as`, with no
- *     `Value`, and a row tagged `LM` alone carries Stage as a bare number
- *     (README §2 step 6). For P0d: an LM GET must carry the KEY
+ *     `Value` (README §2 step 6). Since 12/9 every row carries its Stage words. For P0d: an LM GET must carry the KEY
  *     tabs['Team Deals'] (null until the tab has rows; an absent key means the
  *     old version is still serving), and kpi_feed must carry tabs.Leads and
  *     tabs['Marketing Spend'] with an empty `missing` (README §2 step 6). For the
  *     same-day booking (11/3): within a day of the tab's stamp, a booking since the
  *     run on a brand-new lead the tab does not hold ships tagged, with a Team Deals
- *     row for its contact and a blank Opp ID; the old version ships it untagged.
+ *     row for its contact and a blank Opp ID; the old version ships it untagged. For
+ *     pay (12/9): an LM GET must carry `payPlanSet:true` and a `rates` object, and
+ *     Jordan's `splitRate` must be 0.2 and Andrew's 0.1; the old version ships
+ *     `payPlanSet:false` and no `rates` key.
  *  5. The KPI Staging workbook must have tabs named exactly `Tasks` and
  *     `Review` with the header rows from apps-script/TASKS.md (row 1).
  *     Missing tab -> GET ships tabs.Tasks = null; POST answers
@@ -62,21 +64,22 @@
  *     row tagged `_as` with the role it is theirs by,
  *   • their Role Scorecard rows by Person, and their Deal Board rows by the LM
  *     or AM column their Team role allows (D2), never the board's Value, and
- *     on a row that is theirs as LM alone, only the number of its Stage, and
- *   • the fee of a deal only where they are its LM.
+ *   • the fee of a deal only where they are paid on it: its LM, or its AM on a deal
+ *     signed on or after AM_RATE_FROM (see PAY below), with their own rate per deal.
  * Once the Team Deals tab has rows (P0d), a deal row ships only to a person attached
  * to that deal: owner or follower on its Acquisitions opportunity, or, for the one day
  * after the run, a row of theirs on a brand-new lead no run has read yet (11/3). See teamDeals_.
  *
  * It NEVER serves company revenue / gross profit / cost (save the AM's top line
  * below), the full pipeline, or any other person's deals. Those tabs are not
- * referenced here, and a fee column on a row the person is not the LM of ships
- * blank, so the r=lm network
+ * referenced here, and a fee column on a row of a deal the person is not paid on
+ * ships blank (payBlank_), so the r=lm network
  * response cannot contain company money — the boundary holds by construction,
  * not by client-side hiding.
  *
  * WHAT DOLLARS DO ship (by design, per Michael 2026-06-16):
- *   • the LM's own per-deal wholesale fee (their offers/contracts out),
+ *   • the person's own per-deal wholesale fee, on the deals they are paid on, and
+ *     their own rate on each of those deals (`rates`), never anyone else's,
  *   • the business avg wholesale fee, used only as a projection basis, and
  *   • on an AM's own top line (J13), the gross fees of the team closings it counts,
  *     written by the routine into the Role Scorecard Note (Michael 11/3). Role
@@ -85,10 +88,15 @@
  *   The dispo STAGE per deal also ships (non-dollar) so the client can mark a
  *   fee "earmarked" only once the deal reaches "Under Contract".
  *
- * PAY IS HIDDEN (D1, decision D-5): pay after the reorg is undecided, and the old
- * math paid Andrew on offers Jordan prices and Jordan $0 for AM work. Until it is
- * decided PAY_PLAN_SET stays false, the clients show "Pay plan not set", and the
- * LM-only fees above stay exactly as they were so nothing is lost for that day.
+ * PAY (Michael 12/9: "Andrew gets 10% of the money, just as Jordan did as LM. Jordan
+ * gets 20% as AM. They should not know each other's numbers."; 11/4: the AM's 20%
+ * starts with the deal signed 10/30/2026, every earlier deal stays at the 10% owed on
+ * it). One rate per deal, never stacked (payRate_): the AM on a deal signed on or
+ * after AM_RATE_FROM is paid AM_RATE; otherwise its LM is paid LM_RATE; otherwise
+ * nothing. Each payload carries the caller's own rate per deal (`rates`, by contact)
+ * and their rate on a new deal (`splitRate`): never another person's share, rate, or
+ * a fee on a deal the caller is not paid on. PAY_PLAN_SET is the kill switch: false
+ * ships `payPlanSet:false`, no rates, and money on LM deals alone (D-5, before 12/9).
  *
  * The routine's second door: GET ?action=kpi_feed with ROUTINE_TOKEN, a role-column
  * read feed with an ALLOW-LIST of headers. Shape: apps-script/README.md §5.
@@ -140,8 +148,10 @@ function tasksWho_(token) {
 }
 function tasksSS_() { return SpreadsheetApp.openById(SHEET_ID); }
 
-var LM_DEFAULT_SPLIT = 0.10;   // The pre-reorg split. Behind PAY_PLAN_SET: it ships only once a plan is set.
-var PAY_PLAN_SET = false;      // D-5: pay is deferred and hidden. Flip when Michael sets it (the clients read `payPlanSet`).
+var PAY_PLAN_SET = true;        // Michael 12/9: pay is on. false = the D-5 kill switch: pay hidden, money on LM deals alone
+var LM_RATE = 0.10;            // the LM's share of a deal's gross fee (Andrew; Jordan on his deals as LM)
+var AM_RATE = 0.20;            // the AM's share, on a deal signed on or after AM_RATE_FROM (Michael 11/4)
+var AM_RATE_FROM = '2026-10-30';   // the first signed day paid at AM_RATE, script time zone. Earlier deals stay at the LM's 10%
 
 /* LM-safe, person-attributed tabs and the 0-based column holding the person's
    name. `cols` (optional) caps how many leading columns ship — used to drop a
@@ -344,11 +354,15 @@ function doGet(e) {
     tabs['Team'] = team;
     tabs['Team Deals'] = teamDealsOf_(deals, norm_(person));
 
-    // 2b) Closings — this person's rows by Booker (LM) / AM / DM, money on LM rows only
+    // 2b) Closings — this person's rows by Booker (LM) / AM / DM, money on LM and AM rows (a DM row never)
     tabs['Closings'] = scopedClosings_(ss, tabs, person, deals);
 
-    // 3) scoped fees + dispo stage — ONLY the deals this person is the LM of (D-5: AM rows never add fees)
-    var fs = scopedFees_(ss, tabs);
+    // 2c) PAY: the person's own rate per deal, then every money cell on a deal they are not paid on goes blank
+    var rates = payRates_(tabs);
+    payBlank_(tabs, rates);
+
+    // 3) scoped fees + dispo stage — ONLY the deals this person is paid on
+    var fs = scopedFees_(ss, rates);
 
     // 3b) Tasks & Review — own team-visible tasks (live or touched in 14 days) + own flags.
     //     null when a tab is missing (never a throw). See apps-script/TASKS.md.
@@ -365,7 +379,8 @@ function doGet(e) {
       fetchedAt: new Date().toISOString(),
       tasksAsOf: new Date().toISOString(),
       payPlanSet: PAY_PLAN_SET,
-      splitRate: PAY_PLAN_SET ? LM_DEFAULT_SPLIT : null,
+      splitRate: PAY_PLAN_SET ? newDealRate_(teamRole) : null,   // their own rate on a deal that signs today
+      rates: PAY_PLAN_SET ? rates : null,                        // their own rate per deal, by contact; no other person's
       dealBoardAsOf: dealBoardAsOf_(ss),   // N2 sits outside the shipped columns; null = no board to trust
       teamNotRead: deals ? Object.keys(deals.notRead).length : undefined,   // no key at all with no tab to go by: the payload reads as it did
       tabs: tabs,
@@ -389,8 +404,9 @@ function doGet(e) {
    disposition logged by someone else (Michael logging a Declined / Closed /
    Cancelled on the deal). Without it a deal's terminal status would be invisible
    and a declined offer would wrongly read as "open." A blank `_as` row counts
-   for nothing. Only the person's OWN opportunities are included, and fee columns
-   ship only on a deal they are the LM of (D-5).
+   for nothing. Only the person's OWN opportunities are included. Money stays on
+   every row of a deal they hold a role on here; payBlank_ then blanks it on any deal
+   they are not paid on, so doGet must always run payBlank_ after this.
    P0d: with a Team Deals tab to go by, a row on a deal the person is not attached to takes no tag, so it neither counts nor
    brings the contact's other rows with it. A deal is on a phone only if the person is on the card, whatever a role cell says. The one
    exception is a brand-new lead no run has read yet: a row of theirs on it keeps its tag for the day of the stamp (teamDeals_). */
@@ -450,7 +466,7 @@ function scopeTab_(ss, name, cfg, person, roleCell, deals) {
 
   var amIdx = colsByName_(values[0], cfg.amNames);   // no AM header -> nobody tagged AM; Booker still scopes
   var oppIdx = colsByName_(values[0], ['Opportunity ID']);   // Contracts alone: a row that names its own card
-  var ids = {}, lmIds = {}, tags = [];               // ids: any role (record lists); lmIds: LM (money)
+  var ids = {}, tags = [];                           // ids: any role, for the record lists. Money: payBlank_
   for (var a = 1; a < values.length; a++) {
     var isLM = ownerOf(values[a]) === want, isAM = amIdx.length > 0 && norm_(values[a][amIdx[0]]) === want;
     var opp = tStr_(oppIdx.length ? values[a][oppIdx[0]] : ''), cid = tStr_(values[a][memberIdx]);
@@ -462,14 +478,11 @@ function scopeTab_(ss, name, cfg, person, roleCell, deals) {
     tags[a] = isLM && isAM ? 'LM,AM' : (isLM ? 'LM' : (isAM ? 'AM' : ''));
     var k = values[a][memberIdx];
     if (k && tags[a]) ids[k] = true;
-    if (k && isLM) lmIds[k] = true;
   }
-  var money = moneyCols_(values[0], width);
   for (var b = 1; b < values.length; b++) {
     var k2 = values[b][memberIdx];
     if (!tags[b] && !(k2 && ids[k2])) continue;
     var row = values[b].slice(0, width);
-    if (!(k2 && lmIds[k2]) && tags[b].indexOf('LM') < 0) blank_(row, money);
     row.push(tags[b]);
     out.push(row);
   }
@@ -484,6 +497,68 @@ function moneyCols_(header, width) {
 }
 function blank_(row, cols) { cols.forEach(function (c) { row[c] = ''; }); }
 
+/* ── PAY (Michael 12/9) ── One rate per deal, never stacked: the AM on a deal signed on or after AM_RATE_FROM is paid AM_RATE,
+   otherwise the LM is paid LM_RATE, otherwise nobody here is. A person who is both LM and AM on a deal signed from the cutoff is paid
+   AM_RATE alone. `d` is what the person's scoped tabs say of one deal: lm / am (a row tagged so on Offers, Contracts or Closings), signed
+   (its earliest Signed Date on Contracts, 'YYYY-MM-DD'), closed (a Closings row of theirs). A deal not signed yet can only sign from
+   today, past the cutoff, so its AM is paid AM_RATE; a closing with no signed date to read pays the LM rule alone, so an old deal
+   can never take the AM's rate for want of a date. With PAY_PLAN_SET false only the LM is paid: the money scoping of D-5. */
+function payRate_(d) {
+  if (PAY_PLAN_SET && d.am) {
+    if (d.signed) { if (d.signed >= AM_RATE_FROM) return AM_RATE; }
+    else if (!d.closed) return AM_RATE;
+  }
+  return d.lm ? LM_RATE : 0;
+}
+
+/* The rate on a deal that signs today: AM_RATE for a person Team makes an AM, else LM_RATE. Their own, so it may ship. */
+function newDealRate_(teamRole) { return /\bAM\b/i.test(String(teamRole == null ? '' : teamRole)) ? AM_RATE : LM_RATE; }
+
+/* {contactId: rate} for every deal the person is paid on, read off their own scoped tabs (so the team rule already holds): a contact
+   with no rate is not in it. The engine prices each deal at its rate, and nothing here can name another person's. */
+function payRates_(tabs) {
+  var by = Object.create(null), out = {};
+  function at(cid) { return by[cid] || (by[cid] = { lm: false, am: false, signed: '', closed: false }); }
+  ['Offers', 'Contracts', 'Closings'].forEach(function (name) {
+    var t = tabs[name];
+    if (!t || t.length < 2) return;
+    var ci = t[0].indexOf('Contact ID'), as = t[0].indexOf('_as');
+    if (ci < 0 || as < 0) return;
+    for (var i = 1; i < t.length; i++) {
+      var cid = tStr_(t[i][ci]), tags = String(t[i][as] == null ? '' : t[i][as]).split(',');
+      if (!cid) continue;
+      if (tags.indexOf('LM') > -1) at(cid).lm = true;
+      if (tags.indexOf('AM') > -1) at(cid).am = true;
+      if (name === 'Closings' && (tags.indexOf('LM') > -1 || tags.indexOf('AM') > -1)) at(cid).closed = true;
+    }
+  });
+  var k = tabs['Contracts'];
+  if (k && k.length > 1) {
+    var kc = k[0].indexOf('Contact ID'), ks = k[0].indexOf('Signed Date');
+    for (var j = 1; kc > -1 && ks > -1 && j < k.length; j++) {
+      var c = tStr_(k[j][kc]), day = tDayOf_(k[j][ks]);
+      if (c && by[c] && day && (!by[c].signed || day < by[c].signed)) by[c].signed = day;   // the deal's first signing decides it
+    }
+  }
+  Object.keys(by).forEach(function (cid) { var r = payRate_(by[cid]); if (r > 0) out[cid] = r; });
+  return out;
+}
+
+/* Blank every money cell on a deal the person is not paid on, on each deal tab and Closings. A row with no Contact ID keeps its money
+   only when it is the person's own LM row: no rate can name it, the engine prices no deal without a contact, and that is how D-5 shipped it. */
+function payBlank_(tabs, rates) {
+  ['Appointments', 'Offers', 'Contracts', 'Closings'].forEach(function (name) {
+    var t = tabs[name];
+    if (!t || t.length < 2) return;
+    var ci = t[0].indexOf('Contact ID'), as = t[0].indexOf('_as'), money = moneyCols_(t[0], t[0].length);
+    if (!money.length) return;
+    for (var i = 1; i < t.length; i++) {
+      var cid = ci > -1 ? tStr_(t[i][ci]) : '', lm = as > -1 && String(t[i][as]).split(',').indexOf('LM') > -1;
+      if (cid ? !(rates[cid] > 0) : !lm) blank_(t[i], money);
+    }
+  });
+}
+
 /* The Deal Board, one row per opportunity (D2). A row is the person's by the LM column if Team
    makes them an LM, and by the AM column if Team makes them an AM, tagged `_as` 'LM', 'AM' or
    'LM,AM'. The role has to come from Team, not from the row: the sheet has rows naming Andrew
@@ -491,8 +566,7 @@ function blank_(row, cols) { cols.forEach(function (c) { row[c] = ''; }); }
    tag tells his clients which is which. Roles are whole words, the one test teamRoles_ and the
    engine's dealRole use, so 'AM, LM' holds both and 'LMT' holds neither.
    Only the `ship` columns leave, by name, in that order, so Value never reaches a phone.
-   On a row tagged LM alone the Stage cell ships as its number: past stage 4 the words name offers
-   and contracts, and an LM's phone shows none. An AM's row keeps the words, which are his work.
+   Stage ships as written on every row (Michael 12/9: the LM sees his own deals as the AM sees his).
    No LM or AM role (a person off the Team tab, a missing tab) is null, not an empty board: the
    phone must say 'source stale' for it, and 0 deals would read as true. A renamed LM or AM column
    for a role they hold is null too: dealBoardAsOf_ still has a fresh stamp, so a header-only board
@@ -503,22 +577,15 @@ function scopeByRole_(values, cfg, person, roleCell) {
   var want = norm_(person), head = values[0];
   var ship = colsByName_(head, cfg.ship), lm = colsByName_(head, cfg.attrNames), am = colsByName_(head, cfg.amNames);
   if ((isLM && !lm.length) || (isAM && !am.length)) return null;
-  var stage = colsByName_(head, ['Stage']);
-  function pick(row, lmOnly) { return ship.map(function (c) { return lmOnly && c === stage[0] ? stageNum_(row[c]) : row[c]; }); }
+  function pick(row) { return ship.map(function (c) { return row[c]; }); }
   var out = [pick(head).concat(['_as'])];
   for (var i = 1; i < values.length; i++) {
     var tag = [];
     if (isLM && norm_(values[i][lm[0]]) === want) tag.push('LM');
     if (isAM && norm_(values[i][am[0]]) === want) tag.push('AM');
-    if (tag.length) out.push(pick(values[i], tag.join(',') === 'LM').concat([tag.join(',')]));
+    if (tag.length) out.push(pick(values[i]).concat([tag.join(',')]));
   }
   return out;
-}
-
-/* The number at the front of a stage name, as text; '' when it has none. The twin of lm-view.js lmStageNum. */
-function stageNum_(cell) {
-  var m = String(cell == null ? '' : cell).match(/^\s*(\d+(?:\.\d+)?)/);
-  return m ? m[1] : '';
 }
 
 /* The Deal Board's as-of stamp: 'As Of' in row 1 (N1), the stamp under it (N2), an ISO string. The
@@ -561,8 +628,8 @@ function teamRoleOf_(team, person) {
   return '';
 }
 
-/* Contact IDs of the deals this person is the LM of: their Contracts rows tagged LM. The ONE
-   definition of "mine" for money (D-5) — an AM row never adds a fee, a stage or a closing. */
+/* Contact IDs of the deals this person is the LM of: their Contracts rows tagged LM. It tags a
+   closing of theirs LM (scopedClosings_); which deals pay is payRates_. */
 function lmContacts_(rows) {
   var mine = {};
   if (!rows || rows.length < 2) return mine;
@@ -576,14 +643,11 @@ function lmContacts_(rows) {
 }
 
 /* {contactId: fee} and {contactId: dispoStage} from the Pipeline X:Z stash,
-   but ONLY for contact ids of the Contracts THIS person is the LM of (deals they
-   own — earned/earmarked), never their AM rows. Offers are excluded on purpose: an LM can make an
-   offer on a deal someone else contracts (e.g. Jordan offered a seller,
-   Michael holds the contract), and offers carry no real fee — the Potential
-   bucket uses the avg fee instead. The dispo stage drives Earmarked vs
+   but ONLY for the deals THIS person is paid on (payRates_), never another's.
+   The Potential bucket prices an open offer at the avg fee, not this stash. The dispo stage drives Earmarked vs
    Projected: a fee is "earmarked" only once its dispo opp is "Under Contract". */
-function scopedFees_(ss, tabs) {
-  var mine = lmContacts_(tabs['Contracts']);
+function scopedFees_(ss, rates) {
+  var mine = rates || {};
   var fees = {}, stages = {};
   var sh = ss.getSheetByName('Pipeline');
   if (!sh) return { fees: fees, stages: stages };
@@ -592,7 +656,7 @@ function scopedFees_(ss, tabs) {
   var stash = sh.getRange(2, 24, last - 1, 3).getValues();  // X=24 dispo stage, Y=25 Contact ID, Z=26 fee
   for (var i = 0; i < stash.length; i++) {
     var stg = stash[i][0], cid = stash[i][1], fee = stash[i][2];
-    if (cid && mine[cid]) {
+    if (cid && mine[cid] > 0) {
       fees[cid] = (typeof fee === 'number' ? fee : Number(fee) || 0);
       stages[cid] = stg || '';
     }
@@ -603,9 +667,9 @@ function scopedFees_(ss, tabs) {
 /* Closings by the role columns C/D/E (Booker (LM), AM, DM), tagged `_as` 'LM' / 'AM' / 'DM' or a
    comma join in that order. The LM tag also covers a deal matched to their LM Contracts (the Booker
    membership that always drove Earned at actual revenue — live, no nightly dependency).
-   D-5: Revenue and the fee ship ONLY on an LM row. An AM- or DM-only row carries its date and roles
-   with its money blanked, so it cannot add a dollar to anything even if a client ignored `_as`.
-   P0d: money follows the LM role and the team rule. With a Team Deals tab to go by, a closing ships only to a person attached to it. */
+   Revenue and the fee ship only on an LM or AM row of a deal the person is paid on: a DM-only row is blanked here, and payBlank_
+   blanks the rest, so a row cannot add a dollar to anything even if a client ignored `_as`.
+   P0d: money follows the pay rule and the team rule. With a Team Deals tab to go by, a closing ships only to a person attached to it. */
 function scopedClosings_(ss, tabs, person, deals) {
   var mine = lmContacts_(tabs['Contracts']);
   var sh = ss.getSheetByName('Closings');
@@ -623,7 +687,7 @@ function scopedClosings_(ss, tabs, person, deals) {
     var tag = (isLM ? ['LM'] : []).concat(has(v[j], am) ? ['AM'] : [], has(v[j], dm) ? ['DM'] : []).join(',');
     if (!tag) continue;
     var row = v[j].slice();
-    if (!isLM) blank_(row, money);
+    if (!isLM && !has(v[j], am)) blank_(row, money);   // DM alone: never paid here
     row.push(tag);
     out.push(row);
   }

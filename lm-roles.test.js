@@ -246,9 +246,9 @@ function sweep(label, P, role) {
   const d = P.go('deals');
   ok(label + ': deals: the funnel, no dollars', d.indexOf(NOPAY) > -1 && d.indexOf('Funnel') > -1 && !money(d));
   ok(label + ': deals: the board says source stale', d.indexOf('source stale') > -1);
-  if (role === 'AM') ok(label + ': deals: with no board his LM deals stand in, under a label that says what they are, no dollar', d.indexOf('Your LM deals') > -1 && d.indexOf('not the board') > -1 && d.indexOf('Seller Five') > -1 && !money(d));
-  else ok(label + ': deals: an LM never gets those lists', d.indexOf('Your LM deals') === -1 && d.indexOf('Seller Five') === -1 && d.indexOf('Seller Three') === -1);
-  ok(label + ': deals: the funnel fits the role', role === 'AM' ? d.indexOf('>Offers Made<') > -1 && d.indexOf('>Appts Booked<') === -1 : d.indexOf('>Appts Booked<') > -1 && d.indexOf('>Offers Made<') === -1);
+  /* 12/9: one setup for both roles. With no board, the deals comp() holds stand in on either phone, under their own label */
+  ok(label + ': deals: with no board his paid deals stand in, under a label that says what they are, no dollar', d.indexOf('Your paid deals') > -1 && d.indexOf('not the board') > -1 && d.indexOf('Seller Five') > -1 && !money(d));
+  ok(label + ': deals: the whole funnel, whatever the role', ['Leads', 'Appts Booked', 'Showed', 'Offers Made', 'Contracts'].every(x => d.indexOf('>' + x + '<') > -1));
   ok(label + ': each bucket says it, no dollars, no deals', BUCKETS.every(b => { const h = P.go(b); return h.indexOf(NOPAY) > -1 && !money(h) && h.indexOf('lm-ladder') === -1; }));
   const f = P.go('focus');
   ok(label + ': focus says it, role levers, no dollars, no earning queue', f.indexOf(NOPAY) > -1 && !money(f) && f.indexOf('earning queue') === -1 && f.indexOf('lm-scen') > -1);
@@ -331,7 +331,7 @@ function sweep(label, P, role) {
   ok('a tile that is his LM work still compares', tileHtml(AMV, jordan(), 'apptsBooked').indexOf('no comparison yet') === -1);
   const lmOnly = jordan(); lmOnly.teamRole = 'LM';
   const LMV = phone(lmOnly); await new Promise(r => setTimeout(r, 40));
-  ok('the LM view: a saved Offers Made link shows no page', LMV.go('offersMade').indexOf('NOT ON THIS PHONE') > -1 && LMV.go('offersMade').indexOf('lm-big') === -1);
+  ok('the LM view (12/9): a saved Offers Made link opens his own Offers Made page, as on the AM\'s phone', LMV.go('offersMade').indexOf('NOT ON THIS PHONE') === -1 && LMV.go('offersMade').indexOf('lm-big') > -1);
   const OLD = phone(oldShape(jordan())); await new Promise(r => setTimeout(r, 40));
   ok('an old payload has no AM view, so its tile still compares', tileHtml(OLD, oldShape(jordan()), 'offersMade').indexOf('no comparison yet') === -1);
 
@@ -353,11 +353,15 @@ function sweep(label, P, role) {
   const route = { v: 'lm', c: '' }, D = preview(RAW, E, G, route, PinnedDate);
   ok('picker: LM or AM as a whole word, nobody else', D.lmTeam().join() === J + ',' + A);
   const scoped = D.scopeToLM(RAW, J);
-  ok('scoper ships the same switch as the endpoint', scoped.payPlanSet === false && scoped.splitRate === null && scoped.teamRole === 'AM, LM');
+  ok('scoper ships the same switch as the endpoint: pay on, his own AM rate', scoped.payPlanSet === true && scoped.splitRate === 0.2 && scoped.teamRole === 'AM, LM');
   const P = { view: () => { route.c = J + '~week~'; return D.VIEWS.lm().html; }, go: (m, lens) => { route.c = J + '~' + (lens || 'week') + '~' + (m || ''); return D.VIEWS.lm().html; } };
-  sweep('preview', P, 'AM');
+  /* the preview runs the scoper, which ships pay on (12/9): the cards show, at his own rates */
+  { const h = P.view(); ok('preview: pay on, the four cards and the in-play figure', h.indexOf('lm-cstat') > -1 && h.indexOf('in play') > -1 && h.indexOf(NOPAY) === -1);
+    ok('preview: every bucket opens with its ladder, no render error', BUCKETS.every(b => { const x = P.go(b); return x.indexOf('lm-ladder') > -1 && x.indexOf('RENDER ERROR') === -1; }));
+    ok('preview: deals: the whole funnel', ['Leads', 'Appts Booked', 'Showed', 'Offers Made', 'Contracts'].every(x => P.go('deals').indexOf('>' + x + '<') > -1)); P.go(''); }
   const ph = phone(jordan()); await new Promise(r => setTimeout(r, 40));
-  const tiles = h => (h.match(/lm-t-val[^>]*>[^<]*/g) || []).join('|');
+  /* the scorecard tiles: Activity (on both phones since 12/9) reads the device clock, which the preview's engine does not pin */
+  const tiles = h => (h.slice(0, h.indexOf('<h2>Activity')).match(/lm-t-val[^>]*>[^<]*/g) || []).join('|');
   ok('preview and phone render the same tiles for the same rows', tiles(P.view()) !== '' && tiles(P.view()) === tiles(ph.view()));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

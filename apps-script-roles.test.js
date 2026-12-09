@@ -212,9 +212,9 @@ console.log('TEAM + ROLE');
 /* ═══ 3. pay hidden: fees and money only from LM rows ═══ */
 console.log('PAY HIDDEN');
 {
-  ok('payPlanSet false, splitRate null', jg.payPlanSet === false && jg.splitRate === null && 'splitRate' in jg);
-  const on = endpoint('lm', sheets()); on.PAY_PLAN_SET = true;
-  ok('flag on: payPlanSet true, the 10% ships', (g => g.payPlanSet === true && g.splitRate === 0.1)(on.GET(TOK.jordan)));
+  ok('pay on (12/9): payPlanSet true, each person\'s own rate on a new deal', jg.payPlanSet === true && jg.splitRate === 0.2 && ag.splitRate === 0.1);
+  const off = endpoint('lm', sheets()); off.PAY_PLAN_SET = false;
+  ok('the kill switch: payPlanSet false, splitRate and rates null', (g => g.payPlanSet === false && g.splitRate === null && g.rates === null)(off.GET(TOK.jordan)));
   ok('Jordan\'s fees = his LM contracts only: never cu (he is its AM), d3 (Michael\'s), d4 (Andrew\'s)', same(Object.keys(jg.fees).sort(), ['cg', 'd1']));
   ok('stages follow the same set', same(Object.keys(jg.stages).sort(), ['cg', 'd1']) && jg.stages.cg === 'Under Contract');
   ok('Andrew\'s fees = his LM contract', same(ag.fees, { d4: 4444 }));
@@ -373,7 +373,7 @@ console.log('D2 LM ENDPOINT — neither tab, today\'s live workbook');
   const g = endpoint('lm', sheets()).GET(TOK.andrew), raw = JSON.stringify(g);
   ok('ok, and the keys are PRESENT as null: an absent key is how a probe spots the old version',
     g.ok && 'Role Scorecard' in g.tabs && 'Deal Board' in g.tabs && g.tabs['Role Scorecard'] === null && g.tabs['Deal Board'] === null && 'dealBoardAsOf' in g && g.dealBoardAsOf === null);
-  ok('nothing else moved: role, roster and pay as before', g.teamRole === 'LM' && g.payPlanSet === false && g.tabs.Team.length === 3 && raw.indexOf('syncStatus') === -1);
+  ok('nothing else moved: role, roster and pay as before', g.teamRole === 'LM' && g.payPlanSet === true && g.splitRate === 0.1 && g.tabs.Team.length === 3 && raw.indexOf('syncStatus') === -1);
 }
 console.log('D2 LM ENDPOINT — Deal Board by Team role');
 {
@@ -384,8 +384,8 @@ console.log('D2 LM ENDPOINT — Deal Board by Team role');
   ok('Value leaves in no form: no header, no dollar, for either person', ![...ab[0], ...jb[0]].includes('Value') && !/7000\d\d/.test(wire + JSON.stringify(jb)));
   ok('the as-of block stays out of the rows', !ab[0].includes('As Of') && wire.indexOf(STAMP) === -1);
   ok('Andrew: by the LM column alone, b6 (AM column, no AM role) never leaves', opps(ab) === 'b1:LM,b5:LM');
-  ok('an LM-only row carries Stage as the number alone: no offer or contract word leaves in it', ab.slice(1).every(r => r[3] === '5.2') && !/offer|contract/i.test(ab.slice(1).map(r => r.slice(0, 1).concat(r.slice(2))).join()));
-  ok('Jordan keeps the words on a row that is his as AM, and loses them only where he is LM alone', jb.slice(1).map(r => r[3]).join('|') === '5.2: Offer Sent|5.2|5.2: Offer Sent|5.2: Offer Sent');
+  ok('12/9: an LM row carries its Stage in words, as an AM row does', ab.slice(1).every(r => r[3] === '5.2: Offer Sent'));
+  ok('Jordan keeps the words on every row, LM or AM', jb.slice(1).map(r => r[3]).join('|') === '5.2: Offer Sent|5.2: Offer Sent|5.2: Offer Sent|5.2: Offer Sent');
   ok('Jordan (\'AM, LM\'): both columns, tagged, split on the comma by the clients', opps(jb) === 'b1:AM,b2:LM,b3:AM,b4:LM,AM');
   ok('DM scopes nothing; Michael\'s rows reach no phone', !/b7|b8/.test(JSON.stringify(jb.slice(1).map(r => r[0]))));
   ok('dealBoardAsOf: the N2 stamp, for both', jg2.dealBoardAsOf === STAMP && ag2.dealBoardAsOf === STAMP);
@@ -500,12 +500,12 @@ console.log('END TO END — Code-LM.gs payload → lm-engine + lm-gamify');
   ok('Jordan\'s raw 6 showed on 5 booked is flagged, not hidden', y.showRate.current === 1 && y.showRate.capped === true);
   ok('appt→contract: one population (AM signed ÷ AM showed), every ratio <= 100%',
     y.apptToContract.current === 1 / n(APPT, r => r[3] === 'Showed' && r[5] === J) && ['leadToAppt', 'apptToContract', 'reached', 'attemptConnect'].every(k => capped(jm, k) && capped(am, k)));
-  ok('pay: hidden for both, the 10% fallback only inside comp', jm.payPlanSet === false && am.payPlanSet === false && jm.comp.split === 0.10);
+  ok('pay: on for both, each at their own new-deal rate', jm.payPlanSet === true && am.payPlanSet === true && jm.comp.split === 0.20 && am.comp.split === 0.10);
   const dn = a => a.map(d => d.name);
   ok('Jordan\'s comp: no AM deal, no AM or DM closing, no $0 rows', jm.comp.earnedDeals.length === 3 && jm.comp.earnedDeals.every(d => d.fee > 0) && jm.comp.projectedDeals.length === 0 && jm.comp.earmarkedDeals.length === 0);
   ok('...Michael\'s Cancelled on his LM deal holds (the record row stays in comp)', dn(jm.comp.projectedDeals.concat(jm.comp.earmarkedDeals)).length === 0);
-  ok('Jordan\'s open offers are his LM offers, never an AM row (R191, R192, R196 out)', jm.comp.openOffers.length === 1 && jm.comp.openOffers[0].contactId === 'ct');
-  ok('Andrew\'s open offers are the two he booked', am.comp.openOffers.map(o => o.contactId).sort().join() === 'ck,cr');
+  ok('Jordan\'s open offers (12/9): his AM offers count now, each at 20% since none is signed yet, and ct (LM and AM) once, at 20%, never 30%', jm.comp.openOffers.map(o => o.contactId + ':' + o.rate).sort().join() === 'ck:0.2,cr:0.2,cs:0.2,ct:0.2');
+  ok('Andrew\'s open offers are the two he booked, at his 10% on the same deals', am.comp.openOffers.map(o => o.contactId + ':' + o.rate).sort().join() === 'ck:0.1,cr:0.1');
 }
 
 /* ═══ P0d: the team rule. Every id and dollar is fake. ═══ */
@@ -573,7 +573,7 @@ console.log('TEAM DEALS — a same-day booking on a card no run has read keeps i
   const [j, a] = GET2(sameDay());
   ok('the booking keeps its tag on both phones, each by their own role', tag(a.tabs.Appointments, 'cn') === 'LM' && tag(j.tabs.Appointments, 'cn') === 'AM');
   ok('...and so do its offer and contract rows since the stamp', tag(a.tabs.Offers, 'cn') === 'LM' && tag(j.tabs.Offers, 'cn') === 'AM' && tag(a.tabs.Contracts, 'cn') === 'LM' && tag(j.tabs.Contracts, 'cn') === 'AM');
-  ok('money still follows the LM role: no gross on Jordan\'s AM row', rowsWhere(j.tabs.Contracts, 'Contact ID', 'cn')[0][col(j.tabs.Contracts, 'Gross Assignment Fee (derived)')] === '');
+  ok('money follows the pay rule: Jordan is its AM on a deal signed 11/2, so his gross ships, at 20%; Andrew\'s at 10%', rowsWhere(j.tabs.Contracts, 'Contact ID', 'cn')[0][col(j.tabs.Contracts, 'Gross Assignment Fee (derived)')] === 9191 && j.rates.cn === 0.2 && a.rates.cn === 0.1);
   ok('its card rides on their Team Deals copy, ids only', [a, j].every(g => g.tabs['Team Deals'].some(r => same(r, ['', 'cn'])) && g.tabs['Team Deals'].some(r => same(r, ['o-cn', 'cn']))) && !/Mathis|Estrada|2026-11-02/.test(wire(j, 'Team Deals')));
   const strip = g => { const p = JSON.parse(JSON.stringify(g)); p.tabs['Team Deals'] = p.tabs['Team Deals'].filter(r => r[1] !== 'cn'); return p; };
   const booked = g => ENG.buildModel(g, '11/3/2026 10:00:00').lenses.ytd.apptsBooked.current;

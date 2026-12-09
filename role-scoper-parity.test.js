@@ -66,7 +66,7 @@ const RAW = {
   'Speed to Lead': [SPEED_H,                                                                // 1 Jordan lead on Leads this week, 4 Speed rows
     sp('6/16/2026', 'MLS', J, 's1', 9.4, 'Y'), sp('6/16/2026', 'MLS', J, 's3', 12, 'Y'), sp('6/17/2026', 'MLS', J, 's4', 20, 'Y'), sp('6/17/2026', 'MLS', J, 's5', '', ''),
     sp('6/9/2026', 'PPC', M, 's2', 5.2, 'N'), sp('6/18/2026', 'MLS', A, 's6', 4, 'Y')],
-  Team: [['Name', 'Role', 'Active', 'Start Date'], [J, 'AM, LM', 'Yes', '4/22/2026'], [M, 'Owner, DM', 'Yes', ''], [A, 'LM', 'Yes', '8/11/2026'], ['Edward Peugh', 'Partner', 'Yes', ''], ['Sample Am', 'AM', 'Yes', ''], ['Sample Realm', 'Realm Lead', 'Yes', '']],   // an AM alone is in; 'LM' inside a word is not
+  Team: [['Name', 'Role', 'Active', 'Start Date'], [J, 'AM, LM', 'Yes', '4/22/2026'], [M, 'Owner, DM', 'Yes', ''], [A, 'LM', 'Yes', '6/1/2026'], ['Edward Peugh', 'Partner', 'Yes', ''], ['Sample Am', 'AM', 'Yes', ''], ['Sample Realm', 'Realm Lead', 'Yes', '']],   // an AM alone is in; 'LM' inside a word is not
   'Goals & Assumptions': [['GOALS', ''], ['Annual Revenue Goal ($)', 777111], ['Annual Gross Profit Goal ($)', 777222], ['Average Wholesale Profit Per Deal ($)', 20000], ['Appointment → Contract (%)', 0.5], ['Lead → Appointment (%)', 0.15]],
   Pipeline: [pad({ 0: 'Contact Name', 24: 'Fee Stash', 25: 'Fee' }), pad({ 23: 'Under Contract', 24: 'C1', 25: 71111 }), pad({ 24: 'MC1', 25: 999999 }), pad({ 23: 'Under Contract', 24: 'AC1', 25: 888888 })],
   'LM Targets': [['Metric', 'Lens', 'Person', 'Target', 'Note'], ['calls', 'week', J, '', 'x'], ['connected', 'daily', A, 43, 'y'], ['', '', '', '', ''], ['qualifying', 'daily', '', 2, 'everyone']],
@@ -108,7 +108,7 @@ const ok = (l, c) => { console.log((c ? '  ✓ ' : '  ✗ ') + l); c ? pass++ : 
 
 console.log('SCOPER PARITY (in-deck scopeToLM)');
 ok('role lm, person Jordan', P.role === 'lm' && P.person === J);
-ok('teamRole as written, pay hidden', P.teamRole === 'AM, LM' && P.payPlanSet === false && P.splitRate === null);
+ok('teamRole as written, pay on at his AM rate', P.teamRole === 'AM, LM' && P.payPlanSet === true && P.splitRate === 0.2);
 ok('only whitelisted tabs', Object.keys(P.tabs).every(t => ['Leads', 'Appointments', 'Offers', 'Contracts', 'Calls', 'Speed to Lead', 'Team', 'Team Deals', 'Closings', 'Role Scorecard', 'Deal Board'].includes(t)));
 ok('Calls only Jordan (no Michael/ALEX)', rows(P.tabs.Calls).every(r => r[1] === J));
 ok('Leads by Assigned User: the stale Current Owner decides nothing', rows(P.tabs.Leads).map(r => r[7]).join() === 'JL1,JL2');
@@ -149,7 +149,7 @@ console.log('LINE FOR LINE WITH Code-LM.gs (the real source, same rows)');
 [J, A].forEach(person => {
   const first = person.split(' ')[0], g = GET(TOK[person]), d = scopeToLM(RAW, person);
   ['Leads', 'Appointments', 'Offers', 'Contracts', 'Calls', 'Speed to Lead', 'Team', 'Closings', 'Role Scorecard', 'Deal Board'].forEach(t => ok(first + ' ' + t + ' identical', same(g.tabs[t], d.tabs[t])));
-  ['teamRole', 'payPlanSet', 'splitRate', 'fees', 'stages', 'goals', 'lmTargets', 'person', 'role', 'dealBoardAsOf'].forEach(k => ok(first + ' ' + k + ' identical', same(g[k], d[k])));
+  ['teamRole', 'payPlanSet', 'splitRate', 'rates', 'fees', 'stages', 'goals', 'lmTargets', 'person', 'role', 'dealBoardAsOf'].forEach(k => ok(first + ' ' + k + ' identical', same(g[k], d[k])));
   const gm = E.buildModel(g, '6/19/2026 11:50:00'), dm = E.buildModel(d, '6/19/2026 11:50:00');
   ok(first + ': phone and preview show the same Leads count', gm.lenses.week.leads.current === dm.lenses.week.leads.current && gm.lenses.ytd.leads.current === dm.lenses.ytd.leads.current);
   ok(first + ': the same tiles on every lens', E.LENSES.every(l => Object.keys(gm.lenses[l]).every(k => gm.lenses[l][k].current === dm.lenses[l][k].current)));
@@ -189,12 +189,10 @@ console.log('THE D2 TABS IN EVERY STATE, LINE FOR LINE');
     const g = endpoint(RAW)(TOK[who]).tabs['Deal Board'], d = scopeToLM(RAW, who).tabs['Deal Board'], si = g[0].indexOf('Stage'), tag = r => r[r.length - 1], first = who.split(' ')[0];
     ok(first + ': the rows, for the checks below', g.slice(1).map(r => r[0] + ':' + tag(r)).join('|') === want);
     [['the phone', g], ['the preview', d]].forEach(([side, t]) => {
-      const lmOnly = t.slice(1).filter(r => tag(r) === 'LM'), rest = t.slice(1).filter(r => tag(r) !== 'LM');
-      ok(first + ', ' + side + ': no offer or contract word in an LM-only row', lmOnly.every(r => /^\d+(\.\d+)?$/.test(r[si]) && !/offer|contract/i.test(r.join(' '))));
-      ok(first + ', ' + side + ': a row he holds as AM keeps the stage in words', rest.every(r => /[a-z]/i.test(r[si])));
+      ok(first + ', ' + side + ': every row keeps its stage in words, LM or AM alike (12/9: one setup for both roles)', t.slice(1).every(r => /[a-z]/i.test(r[si])));
     });
   });
-  ok('a stage with no number ships blank on an LM-only row, not the words', (t => t.slice(1).find(r => r[0] === 'b2')[3] === '')(endpoint(STATES['a stage with no number'])(TOK[J]).tabs['Deal Board']));
+  ok('a stage with no number ships as written on an LM row', (t => /[a-z]/i.test(t.slice(1).find(r => r[0] === 'b2')[3]))(endpoint(STATES['a stage with no number'])(TOK[J]).tabs['Deal Board']));
   const n = scopeToLM(STATES['neither tab (today\'s live workbook)'], J);
   ok('neither tab: null tabs, null as-of, the rest of the payload whole', n.tabs['Role Scorecard'] === null && n.tabs['Deal Board'] === null && n.dealBoardAsOf === null && rows(n.tabs.Offers).length > 0);
   ok('the model builds on a payload with neither tab', E.buildModel(n, '6/19/2026 11:50:00').person === J);

@@ -351,7 +351,7 @@ const AM_LABELS = ['Contracts Signed', 'Offers Sent', 'Late Offers', 'Offer to C
     ok('the top line carries pending, closed and fell on each strip, a fee only where the routine\'s Note has one', has(cell(own, 'Contracts Signed'), '5 pending, 1 closed, $11,111, 2 fell') && has(cell(jordan, 'Contracts Signed'), '5 pending, 1 closed, 2 fell') && has(cell(andrew, 'Contracts Signed'), '5 pending, 1 closed, 2 fell'));
     ok('both role strips hold the decided tiles, in order, and tap through to the role screen', has(cell(andrew, 'New Lead Offers'), "'kpi-A11'") && has(cell(jordan, 'Follow-Up Offers'), "'kpi-J12'") && before(andrew, 'sc-l">Contracts Signed<', 'sc-l">Appts Set<') && before(jordan, 'sc-l">Offers Sent<', 'sc-l">Late Offers<'));
     ok('Conversations is a lens tile with no scorecard row, so no strip cell, and no throw', !has(andrew, 'conversations') && clean(h));
-    ok('Andrew\'s screen in preview still drops his sheet text, past the names', has(P.team(A), 'lm-t-lbl">New Lead Offers<') && !has(P.team(A), '$'));
+    ok('Andrew\'s screen in preview (12/9): his tiles by name, and his own pay cards, as Jordan\'s', has(P.team(A), 'lm-t-lbl">New Lead Offers<') && has(P.team(A), 'lm-cstat') && has(P.team(J), 'lm-cstat'));
     const none = fullRaw(); none['Role Scorecard'] = none['Role Scorecard'].filter(r => !/^M(8|9|10)$/.test(r[3]));
     const n = (await boot(payload(none))).view();
     ok('m6: no M rows yet: no Owner strip at all, so never a $0 cell', !has(n, 'sc-l">Pending Revenue<') && !has(n, 'strip-nm" style="cursor:default">'));
@@ -457,9 +457,9 @@ const AM_LABELS = ['Contracts Signed', 'Offers Sent', 'Late Offers', 'Offer to C
   {
     ok('the nav says TEAM and still routes lm', has(src, '<button data-v="lm"><span class="g">⊞</span>TEAM</button>'));
     const a = F.team(A), j = F.team(J);
-    ok('Andrew opens his LM screen: no Offers or Contracts tile and no $', has(a, 'Speed to Lead') && !has(a, 'Offers Made') && !has(a, '>Contracts<') && !has(a, 'Appt→Contract') && !has(a.replace(/\$\{/g, ''), '$'));
+    ok('Andrew opens his LM screen: his tiles, his day strip and his pay, the AM\'s setup for his role (12/9)', has(a, 'Speed to Lead') && has(a, 'Today &amp; tomorrow') && has(a, 'lm-cstat'));
     ok('Jordan opens his AM screen', AM_LABELS.every(l => has(j, 'lm-t-lbl">' + l + '<')));
-    ok('his Deals count equals the board rows with AM = Jordan', has(j, 'Deals &amp; Pipeline — 10 deals →'));
+    ok('his Deals count equals the board rows with AM = Jordan', has(j, 'Deals &amp; Pipeline — 10 deals'));
     ok('a saved KPI link from a strip opens on the Team view', has(F.team(A, 'week', 'kpi-A1'), 'median 12 working min'));
     ok('the owner\'s preview keeps the Source line the phones drop', has(F.team(A, 'week', 'kpi-A1'), 'Source: test source.'));
     const raw = F.box.pay.tabs;
@@ -470,7 +470,7 @@ const AM_LABELS = ['Contracts Signed', 'Offers Sent', 'Late Offers', 'Offer to C
     ok('columns are labelled by lane: AM wins on AM, LM, Owner on Owner, DM', has(head(J), 'pill c">AM<') && has(head(A), 'pill c">LM<') && has(head(MF), 'pill c">Owner<') && has(head('Michael (private)'), 'pill c">Owner<'));
     ok('Unassigned has no lane', !has(head('Unassigned'), 'pill'));
     const c = F.go('channels');
-    ok('partner panel: LM split: pay plan not set, no figure', has(c, 'LM split: pay plan not set') && !has(c, 'after the LM') && !has(c, '% of gross ('));
+    ok('partner panel: the split as Michael set it (12/9), no figure', has(c, 'LM split: 10% (AM 20% on deals signed from 10/30/2026)') && !has(c, 'after the LM') && !has(c, '% of gross ('));
     ok('the rate-error branch still lists a close no term covers', has(c, 'Excluded from the money above') && has(c, 'Old Partner Deal'));
     ok('no June start line', !has(c, 'June start') && has(c, '<b>MLS</b>'));
     const P = await boot(payload(liveRaw()));
