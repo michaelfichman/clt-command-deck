@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="lm-view.css?v=50">
+<link rel="stylesheet" href="lm-view.css?v=51">
 <style>
 /* ── CLT BUYERS BRAND × FUTURIST TERMINAL ──
    brand blue #0070B0 (from logo) → live spectrum #1B9DE2 → #3FD0FF on deep blue-black */
@@ -242,6 +242,14 @@ tr.grp td{color:var(--txt);font-weight:600;background:rgba(63,208,255,.04);white
 td.deal{color:var(--txt);white-space:normal}
 td.late{color:var(--red)}
 td.wrap{white-space:normal;min-width:150px} td.wrap.fit{min-width:0} td.wrap b.m{font-family:'IBM Plex Mono';color:var(--txt);font-size:13px} td.late b.m{color:var(--red)}
+button.bt-row{display:block;width:100%;text-align:left;margin-top:10px;cursor:pointer;color:inherit;font:inherit;background:linear-gradient(180deg,var(--raised),var(--card));border:1px solid var(--line);border-radius:var(--r);padding:16px}
+button.bt-row b{color:var(--txt)}
+.bt-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.bt-meta{font-family:'IBM Plex Mono';font-size:10.5px;color:var(--txt3);margin-top:3px;line-height:1.45}
+.db-note{white-space:pre-wrap;color:var(--txt);margin-top:4px}
+.db-passed{opacity:.72}
+.db-prop{overflow-wrap:anywhere}
+.db-toggle{margin-top:12px}
 </style>
 </head>
 <body>
@@ -283,9 +291,9 @@ td.wrap{white-space:normal;min-width:150px} td.wrap.fit{min-width:0} td.wrap b.m
 </div></nav>
 
 <!-- LM Scoreboard engine (framework-free; validated by lm-engine.test/lm-gamify.test) -->
-<script src="lm-engine.js?v=50"></script>
-<script src="lm-gamify.js?v=50"></script>
-<script src="lm-view.js?v=50"></script>
+<script src="lm-engine.js?v=51"></script>
+<script src="lm-gamify.js?v=51"></script>
+<script src="lm-view.js?v=51"></script>
 
 <script>
 /* ═══════════ CONFIG ═══════════ */
@@ -405,6 +413,9 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 let cfg={url:'',tok:''}, route={v:'home',c:''}, M=null, RAW=null, charts={}, timer=null;
 /* who this token is (Code-owner.gs: role/person/approver). An old endpoint sends none → non-approver, nothing private shown. */
 let META={role:'',person:'',approver:false};
+/* Dispo Buyers. null until an owner payload carries the key. The LM app never loads this page. */
+let DB=null;
+let dbShowPassed=false;
 /* the payload's freshness keys, for the data-health strip. An old endpoint sends none of them, which reads 'source stale'. */
 let HEALTH={tasksAsOf:null,fetchedAt:null,syncStatus:null};
 var LS_KEY='cltDeckCfg';
@@ -433,6 +444,7 @@ async function load(){
     if(!j.ok)throw new Error(j.error||'endpoint error');
     RAW=j.tabs; M=model(j.tabs); META={role:j.role||'',person:j.person||'',approver:j.approver===true};
     HEALTH={tasksAsOf:j.tasksAsOf||null,fetchedAt:j.fetchedAt||null,syncStatus:j.syncStatus||null};
+    DB=Object.prototype.hasOwnProperty.call(j,'dispoBuyers')?{data:j.dispoBuyers||null,error:j.dispoBuyersError||''}:null;
     $('setup').hidden=true;$('view').hidden=false;$('nav').hidden=false;$('errBanner').style.display='none';
     paint();ticker();
     setDot('ok','LIVE '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
@@ -986,6 +998,7 @@ home(m){const R=deckTabs(),a1=deckA1(R),sick=deckHealthCells(R).some(c=>c.c==='b
     ${tile('Closings need /mo',m.closingsNeededMo?m.closingsNeededMo.toFixed(1):'—','',`÷ ${fmtK(m.avgGross)} avg gross`,'pace')}
     ${tile(esc(a1.label),a1.val,a1.k.stale?'stale':a1.good?'gr':a1.bad?'rd':a1.k.value==null?'':'br',esc(a1.k.stale?a1.word:a1.note||a1.word),'activity')}
     ${tile('Awaiting value',String(m.pipeZero),m.pipeZero?'rd':'gr',`signed deals at $0`,'pipeline')}
+    ${DB?tile('Dispo Buyers',dbTileVal(),dbTileCls(),dbTileWhy(),'buyers'):''}
   </div>
   ${deckStrips(R)}
   ${sick?'':deckHealth(R)}
@@ -1308,12 +1321,75 @@ VIEWS.lm=function(){
   return {html:html,mount(){lmChartMount('lmchart',M2,lens,metric,{mk:mk,css:css});}};
 };
 
+/* Dispo Buyers — owner payload only. The view prints the allowlisted fields and nothing else. */
+const DB_RANK={Selected:0,'Offer In':1,Interested:2,Replied:3,'Other stage':4,Passed:5};
+function dbShow(v){const s=v==null?'':String(v).trim();return s?esc(s):'—';}
+function dbMoney(v){return typeof v==='number'&&isFinite(v)?fmt$(v):'—';}
+function dbTileVal(){if(!DB||DB.error||!DB.data)return '—';return String((DB.data.buyers||[]).filter(b=>b&&b.stage!=='Passed').length);}
+function dbTileCls(){return DB&&DB.error?'rd':'br';}
+function dbTileWhy(){
+  if(!DB)return '';
+  if(DB.error||!DB.data)return esc(DB.error||'Dispo buyers could not be read.');
+  const buyers=DB.data.buyers||[],active=buyers.filter(b=>b&&b.stage!=='Passed'),props={};
+  active.forEach(b=>{props[String(b.property||'').trim()]=1;});
+  const n=Object.keys(props).length,passed=buyers.length-active.length;
+  return active.length+' buyer'+(active.length===1?'':'s')+' · '+n+' propert'+(n===1?'y':'ies')+(passed?' · '+passed+' passed':'');
+}
+function dbTogglePassed(){dbShowPassed=!dbShowPassed;if(route.v==='buyers')paint();}
+function dbGroups(buyers){
+  const map=Object.create(null),order=[];
+  (buyers||[]).forEach((b,i)=>{
+    if(!b||(b.stage==='Passed'&&!dbShowPassed))return;
+    const key=String(b.property||'').trim();
+    if(!map[key]){map[key]={key,rows:[]};order.push(key);}
+    map[key].rows.push({b,i});
+  });
+  order.sort((a,b)=>!a&&b?1:a&&!b?-1:a.localeCompare(b));
+  order.forEach(k=>map[k].rows.sort((x,y)=>{
+    const d=(DB_RANK[x.b.stage]!=null?DB_RANK[x.b.stage]:9)-(DB_RANK[y.b.stage]!=null?DB_RANK[y.b.stage]:9);
+    return d||String(x.b.name||'').localeCompare(String(y.b.name||''));
+  }));
+  return order.map(k=>map[k]);
+}
+function dbRow(b,i){
+  return `<button type="button" class="bt-row${b.stage==='Passed'?' db-passed':''}" onclick="go('buyers','${i}')"><div class="bt-top"><b>${dbShow(b.name)}</b> ${dbShow(b.stage)==='—'?'<span class="pill c">—</span>':`<span class="pill ${b.stage==='Selected'?'g':b.stage==='Passed'?'r':b.stage==='Interested'?'a':'c'}">${esc(b.stage)}</span>`}</div><div class="bt-meta">Offer ${dbMoney(b.offer)} · POF ${dbShow(b.proofOfFunds)} · Gate 1 ${dbShow(b.gate1Result)} · Close ${dbShow(b.closeSpeed)}</div></button>`;
+}
+function dbList(){
+  const buyers=(DB.data&&DB.data.buyers)||[];
+  const passed=buyers.filter(b=>b&&b.stage==='Passed').length;
+  const groups=dbGroups(buyers);
+  let h=`<p class="eyebrow">Dispositions</p><h1>Dispo Buyers</h1><p class="lede">Grouped by property. Tap a buyer for the Gate 1 note.</p>`;
+  if(passed)h+=`<button type="button" class="lm-tbtn db-toggle" onclick="dbTogglePassed()">${dbShowPassed?'Hide passed':'Show passed'} (${passed})</button>`;
+  if(!buyers.length)return h+'<p class="lede" style="margin-top:16px">No buyers in this pipeline yet.</p>';
+  if(!groups.length)return h+'<p class="lede" style="margin-top:16px">Passed buyers are hidden.</p>';
+  groups.forEach(g=>{
+    h+=`<div class="sec-h" style="margin-top:16px"><h2 class="db-prop">${g.key?esc(g.key):'—'}</h2><span class="tag">${g.rows.length}</span></div>`;
+    h+=g.rows.map(r=>dbRow(r.b,r.i)).join('');
+  });
+  return h;
+}
+function dbDetail(i){
+  const b=DB.data&&DB.data.buyers&&DB.data.buyers[i];
+  if(!b)return `<p class="eyebrow">Dispo Buyers</p><h1>Buyer</h1><p class="lede">That buyer is not in the current list.</p>`;
+  return `<p class="eyebrow">Dispo Buyers</p><h1>${dbShow(b.name)}</h1><p class="lede">${dbShow(b.property)} · ${dbShow(b.stage)}</p>
+    <div class="card" style="margin-top:12px"><div class="bt-meta">Offer</div><div>${dbMoney(b.offer)}</div><div class="bt-meta" style="margin-top:8px">Proof of funds</div><div>${dbShow(b.proofOfFunds)}</div><div class="bt-meta" style="margin-top:8px">Gate 1</div><div>${dbShow(b.gate1Result)}</div><div class="bt-meta" style="margin-top:8px">Close speed</div><div>${dbShow(b.closeSpeed)}</div><div class="bt-meta" style="margin-top:8px">Buyer source</div><div>${dbShow(b.buyerSource)}</div><div class="bt-meta" style="margin-top:8px">Gate 1 note</div><div class="db-note">${b.gate1Note?esc(b.gate1Note):'—'}</div></div>`;
+}
+VIEWS.buyers=function(){
+  if(!DB)return {html:'<p class="eyebrow">Dispo Buyers</p><h1>Dispo Buyers</h1><p class="lede">Dispo buyers is not on this login.</p>',mount(){}};
+  if(DB.error||!DB.data){
+    const msg=DB.error||'Dispo buyers could not be read.';
+    return {html:`<p class="eyebrow">Dispo Buyers</p><h1>Dispo Buyers</h1><div class="card"><p class="lede">${esc(msg)} The rest of the deck is live.</p></div>`,mount(){}};
+  }
+  if(route.c!=='')return {html:dbDetail(Number(route.c)),mount(){}};
+  return {html:dbList(),mount(){}};
+};
+
 function mk(id,conf){if(charts[id])charts[id].destroy();const el=$(id);if(el)charts[id]=new Chart(el,conf)}
 function paint(){
   if(!M)return;
   /* the 60 s refresh repaints by innerHTML — on the tasks view that would wipe a decision note or
      task being typed, so hold the repaint while a form field inside the view has focus. */
-  try{const ae=document.activeElement;if(route.v==='tasks'&&ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&$('view').contains(ae))return;}catch(e){}
+  try{const ae=document.activeElement;if((route.v==='tasks'||route.v==='buyers')&&ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&$('view').contains(ae))return;}catch(e){}
   Object.values(charts).forEach(c=>c.destroy());charts={};
   Chart.defaults.color=css('--txt2');Chart.defaults.borderColor='rgba(122,176,230,.10)';
   Chart.defaults.font.family="'IBM Plex Mono',monospace";Chart.defaults.font.size=10;
@@ -1339,7 +1415,7 @@ $('connect').onclick=()=>{cfg.url=$('inUrl').value.trim();cfg.tok=$('inTok').val
   if(!cfg.url||!cfg.tok)return;saveCfg();history.replaceState(null,'',buildHash());load();
   clearInterval(timer);timer=setInterval(load,REFRESH_MS)};
 $('refresh').onclick=load;
-$('back').onclick=()=>go(route.v==='channel'?'channels':'home');
+$('back').onclick=()=>{if(route.v==='buyers'&&route.c){go('buyers');return;}go(route.v==='channel'?'channels':'home');};
 document.querySelectorAll('.nv button').forEach(b=>b.onclick=()=>go(b.dataset.v));
 readHash();
 if(cfg.url&&cfg.tok){load();timer=setInterval(load,REFRESH_MS)}else{$('setup').hidden=false;setDot('err','not connected')}
