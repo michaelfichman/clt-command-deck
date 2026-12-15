@@ -170,12 +170,15 @@ it gets no scoreboard payload. The owner token never goes on disk for the routin
 
 ## 4. Ship the clients
 
-`lm.html`, `index.html`, `lm-view.js`, `lm-view.css` are served by GitHub Pages. Asset
-tags are at `?v=50` and both service workers (`sw-lm.js`, `sw.js`) use a `v50` cache name,
-so phones and the deck pick the release up on the next launch. Bump all of those together
-on every release that changes a client file (the cache sweep deletes any cache whose name
-differs). Skip this section when no client file changed — e.g. the 2026-10-21 `expire_rules`
-release touched only `apps-script/`.
+`lm.html`, `index.html`, `lm-view.js`, `lm-view.css` are served by GitHub Pages. The owner
+deck (`index.html`, `sw.js`) is at `?v=51` / `clt-deck-v51`. The phones (`lm.html`, `sw-lm.js`)
+stay at `?v=50` / `clt-lm-v50` until a phone file changes. Bump a changed client and its own
+service worker together (the cache sweep deletes any cache whose name differs). Skip this
+section when no client file changed — e.g. the 2026-10-21 `expire_rules` release touched only
+`apps-script/`.
+
+Dispo Buyers (owner deck only, Michael and Ed) is documented in [`docs/dispo-buyers.md`](../docs/dispo-buyers.md).
+The list is read live from GoHighLevel. No buyer record is stored in this repo.
 
 ## 5. What the LM endpoint serves by role, and `kpi_feed`
 

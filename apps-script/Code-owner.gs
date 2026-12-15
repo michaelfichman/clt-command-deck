@@ -47,6 +47,12 @@
  *     `Review` with the header rows from apps-script/TASKS.md (row 1).
  *     Missing tab -> GET ships tabs.Tasks = null; POST answers
  *     'Tasks tab missing' / 'Review tab missing'. Never a throw.
+ *  6. Dispo Buyers (docs/dispo-buyers.md): Script property GHL_DISPO_READ_TOKEN
+ *     holds a GoHighLevel private-integration token with View Opportunities
+ *     only. It is not in this file. A paste does not clear Script Properties.
+ *     A GET with Michael's token or Ed's token carries dispoBuyers, or
+ *     dispoBuyersError when the token or GoHighLevel cannot be read, and the
+ *     rest of the payload still returns ok. The LM endpoint never has these keys.
  * ============================================================================
  *
  * CLT Buyers — Command Deck data endpoint.
@@ -155,6 +161,12 @@ function doGet(e) {
     out = { ok: true, role: 'owner', person: who.person, approver: who.approver,
       fetchedAt: new Date().toISOString(), tasksAsOf: new Date().toISOString(),
       syncStatus: syncStatus_(ss), tabs: tabs };
+    // Both owner-deck logins (Michael and Ed). A missing token or a failed
+    // GoHighLevel read does not fail the GET. The LM endpoint never reaches here.
+    var db = { data: null, error: 'Dispo buyers could not be read.' };
+    try { db = dispoBuyersRead_(); } catch (dbErr) { db = { data: null, error: 'Dispo buyers could not be read.' }; }
+    out.dispoBuyers = db.data;
+    out.dispoBuyersError = db.error || '';
   } catch (err) {
     out = { ok: false, error: String(err) };
   }
@@ -211,6 +223,263 @@ function json_(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* Dispo Buyers. Live read of one GoHighLevel pipeline. The token is Script
+   Properties key GHL_DISPO_READ_TOKEN (never committed). The response is built
+   with an explicit allowlist: contact email and phone are never copied, and
+   phone-looking and email-looking text is removed from the Gate 1 note.
+   A numeric id written after "FB profile" is kept. See docs/dispo-buyers.md. */
+var DISPO_SEARCH_URL = 'https://services.leadconnectorhq.com/opportunities/search';
+var DISPO_TOKEN_KEY = 'GHL_DISPO_READ_TOKEN';
+var DISPO_LOCATION_ID = '8ZyuO8zm2zuGEdBfB70M';
+var DISPO_PIPELINE_ID = 'cQG16mJOlZWknKDqezEx';
+var DISPO_CACHE_KEY = 'dispo-buyers-v1';
+var DISPO_CACHE_SECS = 300;
+var DISPO_PAGE_LIMIT = 100;
+var DISPO_PAGE_CAP = 40;
+var DISPO_FIELD_PROPERTY = '1Ke72FuZ7KTW16vLCOI4';
+var DISPO_FIELD_POF = 'JLR3BZxYiTfv37AVP7Q1';
+var DISPO_FIELD_GATE1 = 'IPfe73NwCyHEnNPL0Scq';
+var DISPO_FIELD_NOTE = 'C36MWJWat4yQVaUnRd9B';
+var DISPO_FIELD_SPEED = 'b58kGFizzDasWEBRN87N';
+var DISPO_FIELD_SOURCE = 'JNHJuTy8pbEYm2YXmEgv';
+var DISPO_STAGES = {
+  '335cfb50-71ea-45d5-991e-618ae54cef00': 'Replied',
+  'e738f14a-8cc6-43bf-a54d-b74082b33271': 'Interested',
+  'e4921068-8e7e-41fc-a46b-c8effb47cd55': 'Offer In',
+  '4777973b-3a39-44c8-b65d-f561f9550917': 'Selected',
+  'f8623336-b6ba-4d14-a3b7-16df5a0827e2': 'Passed'
+};
+var DISPO_STAGE_NAMES = { 'Replied': 1, 'Interested': 1, 'Offer In': 1, 'Selected': 1, 'Passed': 1, 'Other stage': 1 };
+var DISPO_OUT_KEYS = ['name', 'stage', 'property', 'offer', 'proofOfFunds', 'gate1Result', 'gate1Note', 'closeSpeed', 'buyerSource'];
+
+function dispoText_(v) {
+  if (v == null) return '';
+  var kind = Object.prototype.toString.call(v);
+  if (kind === '[object String]') return v.replace(/^\s+|\s+$/g, '');
+  if (kind === '[object Number]' && isFinite(v)) return String(v);
+  if (kind === '[object Boolean]') return v ? 'true' : 'false';
+  if (kind === '[object Array]') {
+    var parts = [], i, p;
+    for (i = 0; i < v.length; i++) {
+      p = dispoText_(v[i]);
+      if (p) parts.push(p);
+    }
+    return parts.join(', ');
+  }
+  return '';
+}
+function dispoStageName_(name) {
+  return DISPO_STAGE_NAMES[name] ? name : 'Other stage';
+}
+/* Phone-looking and email-looking text comes out. A digit run that follows
+   "FB profile" (with or without parentheses) stays, even when it is 10 digits. */
+function dispoScrubNote_(s) {
+  var text = dispoText_(s);
+  if (!text) return '';
+  var kept = [];
+  text = text.replace(/FB profile\s*:?\s*\(\s*\d+\s*\)|FB profile\s*:?\s+\d+/gi, function (m) {
+    kept.push(m);
+    return '§§FB' + (kept.length - 1) + '§§';
+  });
+  text = text.replace(/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g, ' ');
+  text = text.replace(/(?:\+?\s*1[\s.\-]*)?\(\s*\d{3}\s*\)[\s.\-]*\d{3}[\s.\-]*\d{4}\b|\b\d{3}[\s.\-]\d{3}[\s.\-]\d{4}\b|\b\d{3}[\s.\-]\d{4}\b|(?:\+\s*)?\b1?\d{10}\b/g, ' ');
+  text = text.replace(/§§FB(\d+)§§/g, function (_, i) { return kept[+i] || ''; });
+  return text.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/^\s+|\s+$/g, '');
+}
+function dispoOffer_(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string') {
+    var n = parseFloat(v.replace(/[$,\s]/g, ''));
+    return isNaN(n) ? null : n;
+  }
+  return null;
+}
+function dispoStageOf_(opp) {
+  var id = '';
+  if (opp && opp.pipelineStageId != null) id = String(opp.pipelineStageId);
+  else if (opp && opp.pipeline_stage_id != null) id = String(opp.pipeline_stage_id);
+  return DISPO_STAGES[id] || 'Other stage';
+}
+function dispoContactName_(opp) {
+  var c = opp && opp.contact;
+  if (!c || typeof c !== 'object') return '';
+  if (!Object.prototype.hasOwnProperty.call(c, 'name')) return '';
+  return c.name;
+}
+function dispoFieldRaw_(opp, id) {
+  var cf = opp && opp.customFields, i, item;
+  if (!cf) return '';
+  if (Object.prototype.toString.call(cf) === '[object Array]') {
+    for (i = 0; i < cf.length; i++) {
+      item = cf[i];
+      if (!item || String(item.id) !== id) continue;
+      if (Object.prototype.hasOwnProperty.call(item, 'fieldValue')) return item.fieldValue;
+      if (Object.prototype.hasOwnProperty.call(item, 'value')) return item.value;
+      return '';
+    }
+    return '';
+  }
+  if (typeof cf === 'object') {
+    item = cf[id];
+    if (item && typeof item === 'object' && !Array.isArray(item) && Object.prototype.hasOwnProperty.call(item, 'fieldValue')) return item.fieldValue;
+    return item;
+  }
+  return '';
+}
+/* The only object that leaves this function. Nine keys, assigned by name. */
+function dispoCopy_(src) {
+  var out = {}, i, k;
+  src = src || {};
+  for (i = 0; i < DISPO_OUT_KEYS.length; i++) {
+    k = DISPO_OUT_KEYS[i];
+    out[k] = src[k];
+  }
+  return out;
+}
+function dispoAllow_(opp) {
+  opp = opp || {};
+  return dispoCopy_({
+    name: dispoText_(dispoContactName_(opp)),
+    stage: dispoStageOf_(opp),
+    property: dispoText_(dispoFieldRaw_(opp, DISPO_FIELD_PROPERTY)),
+    offer: dispoOffer_(opp.monetaryValue),
+    proofOfFunds: dispoText_(dispoFieldRaw_(opp, DISPO_FIELD_POF)),
+    gate1Result: dispoText_(dispoFieldRaw_(opp, DISPO_FIELD_GATE1)),
+    gate1Note: dispoScrubNote_(dispoFieldRaw_(opp, DISPO_FIELD_NOTE)),
+    closeSpeed: dispoText_(dispoFieldRaw_(opp, DISPO_FIELD_SPEED)),
+    buyerSource: dispoText_(dispoFieldRaw_(opp, DISPO_FIELD_SOURCE))
+  });
+}
+function dispoShapeOk_(data) {
+  if (!data || Object.prototype.toString.call(data.buyers) !== '[object Array]') return false;
+  var i, b, n, k;
+  for (i = 0; i < data.buyers.length; i++) {
+    b = data.buyers[i];
+    if (!b || typeof b !== 'object') return false;
+    n = 0;
+    for (k in b) {
+      if (!Object.prototype.hasOwnProperty.call(b, k)) continue;
+      n++;
+      if (DISPO_OUT_KEYS.indexOf(k) < 0) return false;
+    }
+    if (n !== DISPO_OUT_KEYS.length) return false;
+  }
+  return true;
+}
+function dispoCacheRead_() {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return null;
+    var raw = CacheService.getScriptCache().get(DISPO_CACHE_KEY);
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    if (!dispoShapeOk_(parsed)) return null;
+    var buyers = [], i, b;
+    for (i = 0; i < parsed.buyers.length; i++) {
+      b = parsed.buyers[i];
+      buyers.push(dispoCopy_({
+        name: dispoText_(b.name),
+        stage: dispoStageName_(dispoText_(b.stage)),
+        property: dispoText_(b.property),
+        offer: dispoOffer_(b.offer),
+        proofOfFunds: dispoText_(b.proofOfFunds),
+        gate1Result: dispoText_(b.gate1Result),
+        gate1Note: dispoScrubNote_(b.gate1Note),
+        closeSpeed: dispoText_(b.closeSpeed),
+        buyerSource: dispoText_(b.buyerSource)
+      }));
+    }
+    return { buyers: buyers };
+  } catch (e) { return null; }
+}
+function dispoCacheWrite_(data) {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return;
+    var json = JSON.stringify(data);
+    if (!json || json.length > 90000) return;
+    CacheService.getScriptCache().put(DISPO_CACHE_KEY, json, DISPO_CACHE_SECS);
+  } catch (e) {}
+}
+function dispoToken_() {
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getScriptProperties) return '';
+    var p = PropertiesService.getScriptProperties().getProperty(DISPO_TOKEN_KEY);
+    return p ? String(p).replace(/^\s+|\s+$/g, '') : '';
+  } catch (e) { return ''; }
+}
+/* One page. Never throws. error is a short message and never the response body. */
+function dispoFetchPage_(token, cursorId, cursorAfter) {
+  var q = 'location_id=' + encodeURIComponent(DISPO_LOCATION_ID)
+    + '&pipeline_id=' + encodeURIComponent(DISPO_PIPELINE_ID)
+    + '&limit=' + DISPO_PAGE_LIMIT;
+  if (cursorId) {
+    q += '&startAfterId=' + encodeURIComponent(cursorId);
+    if (cursorAfter) q += '&startAfter=' + encodeURIComponent(cursorAfter);
+  }
+  var res = UrlFetchApp.fetch(DISPO_SEARCH_URL + '?' + q, {
+    muteHttpExceptions: true,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      Version: '2021-07-28',
+      Accept: 'application/json'
+    }
+  });
+  var code = res.getResponseCode();
+  if (code !== 200) return { ok: false, error: 'Dispo buyers could not be read (' + code + ').' };
+  var body;
+  try { body = JSON.parse(res.getContentText() || ''); } catch (e1) { return { ok: false, error: 'Dispo buyers could not be read.' }; }
+  var opps = body && body.opportunities;
+  if (opps == null) opps = [];
+  if (Object.prototype.toString.call(opps) !== '[object Array]') return { ok: false, error: 'Dispo buyers could not be read.' };
+  var meta = (body && body.meta) || {};
+  var nextId = meta.startAfterId ? String(meta.startAfterId) : '';
+  var nextAfter = (meta.startAfter != null && meta.startAfter !== '') ? String(meta.startAfter) : '';
+  var total = (meta.total != null && meta.total !== '' && !isNaN(Number(meta.total))) ? Number(meta.total) : null;
+  return { ok: true, opps: opps, nextId: nextId, nextAfter: nextAfter, total: total };
+}
+function dispoFetch_(token) {
+  var buyers = [], seen = {}, cursorId = '', cursorAfter = '', pages = 0, page, i, opp, id, fresh;
+  while (pages < DISPO_PAGE_CAP) {
+    pages++;
+    page = dispoFetchPage_(token, cursorId, cursorAfter);
+    if (!page.ok) return page;
+    if (!page.opps.length) break;
+    fresh = 0;
+    for (i = 0; i < page.opps.length; i++) {
+      opp = page.opps[i];
+      id = opp && opp.id ? String(opp.id) : '';
+      if (id && seen[id]) continue;
+      if (id) seen[id] = 1;
+      buyers.push(dispoAllow_(opp));
+      fresh++;
+    }
+    if (!fresh) break;
+    if (page.total != null && buyers.length >= page.total) break;
+    if (!page.nextId || page.nextId === cursorId) break;
+    cursorId = page.nextId;
+    cursorAfter = page.nextAfter;
+  }
+  return { ok: true, buyers: buyers };
+}
+/* Never throws. data is null and error is a short message when the list cannot be read.
+   A success is cached for about 5 minutes. A failure is not cached. */
+function dispoBuyersRead_() {
+  try {
+    var token = dispoToken_();
+    if (!token) return { data: null, error: 'Dispo buyers are not connected yet.' };
+    var cached = dispoCacheRead_();
+    if (cached) return { data: cached, error: '' };
+    if (typeof UrlFetchApp === 'undefined' || !UrlFetchApp.fetch) return { data: null, error: 'Dispo buyers could not be read.' };
+    var fetched = dispoFetch_(token);
+    if (!fetched.ok) return { data: null, error: fetched.error || 'Dispo buyers could not be read.' };
+    var data = { buyers: fetched.buyers || [] };
+    dispoCacheWrite_(data);
+    return { data: data, error: '' };
+  } catch (err) {
+    return { data: null, error: 'Dispo buyers could not be read.' };
+  }
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
