@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="lm-view.css?v=50">
+<link rel="stylesheet" href="lm-view.css?v=51">
 <style>
 /* ── CLT BUYERS BRAND × FUTURIST TERMINAL ──
    brand blue #0070B0 (from logo) → live spectrum #1B9DE2 → #3FD0FF on deep blue-black */
@@ -242,6 +242,15 @@ tr.grp td{color:var(--txt);font-weight:600;background:rgba(63,208,255,.04);white
 td.deal{color:var(--txt);white-space:normal}
 td.late{color:var(--red)}
 td.wrap{white-space:normal;min-width:150px} td.wrap.fit{min-width:0} td.wrap b.m{font-family:'IBM Plex Mono';color:var(--txt);font-size:13px} td.late b.m{color:var(--red)}
+.bt-row{display:block;width:100%;text-align:left;margin-top:10px;cursor:pointer;color:inherit;font:inherit}
+.bt-row b{color:var(--txt)}
+.bt-meta{font-family:'IBM Plex Mono';font-size:10.5px;color:var(--txt3);margin-top:3px;line-height:1.45}
+.bt-counts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.bt-count{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:92px}
+.bt-count b{display:block;font-family:'IBM Plex Mono';font-size:16px;color:var(--txt);font-weight:600}
+.bt-count span{font-size:10px;color:var(--txt3);line-height:1.3}
+.bt-dead{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px dashed var(--line)}
+.bt-dead:last-child{border-bottom:0}
 </style>
 </head>
 <body>
@@ -283,9 +292,9 @@ td.wrap{white-space:normal;min-width:150px} td.wrap.fit{min-width:0} td.wrap b.m
 </div></nav>
 
 <!-- LM Scoreboard engine (framework-free; validated by lm-engine.test/lm-gamify.test) -->
-<script src="lm-engine.js?v=50"></script>
-<script src="lm-gamify.js?v=50"></script>
-<script src="lm-view.js?v=50"></script>
+<script src="lm-engine.js?v=51"></script>
+<script src="lm-gamify.js?v=51"></script>
+<script src="lm-view.js?v=51"></script>
 
 <script>
 /* ═══════════ CONFIG ═══════════ */
@@ -405,6 +414,9 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 let cfg={url:'',tok:''}, route={v:'home',c:''}, M=null, RAW=null, charts={}, timer=null;
 /* who this token is (Code-owner.gs: role/person/approver). An old endpoint sends none → non-approver, nothing private shown. */
 let META={role:'',person:'',approver:false};
+/* Buyer tracker. null until an approver payload carries the key. Ed's payload omits it, so the tile stays off. */
+let BT=null;
+let btFilter={q:'',property:'all',status:'all',vetting:'all'};
 /* the payload's freshness keys, for the data-health strip. An old endpoint sends none of them, which reads 'source stale'. */
 let HEALTH={tasksAsOf:null,fetchedAt:null,syncStatus:null};
 var LS_KEY='cltDeckCfg';
@@ -433,6 +445,7 @@ async function load(){
     if(!j.ok)throw new Error(j.error||'endpoint error');
     RAW=j.tabs; M=model(j.tabs); META={role:j.role||'',person:j.person||'',approver:j.approver===true};
     HEALTH={tasksAsOf:j.tasksAsOf||null,fetchedAt:j.fetchedAt||null,syncStatus:j.syncStatus||null};
+    BT=Object.prototype.hasOwnProperty.call(j,'buyerTracker')?{data:j.buyerTracker||null,error:j.buyerTrackerError||''}:null;
     $('setup').hidden=true;$('view').hidden=false;$('nav').hidden=false;$('errBanner').style.display='none';
     paint();ticker();
     setDot('ok','LIVE '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
@@ -986,6 +999,7 @@ home(m){const R=deckTabs(),a1=deckA1(R),sick=deckHealthCells(R).some(c=>c.c==='b
     ${tile('Closings need /mo',m.closingsNeededMo?m.closingsNeededMo.toFixed(1):'—','',`÷ ${fmtK(m.avgGross)} avg gross`,'pace')}
     ${tile(esc(a1.label),a1.val,a1.k.stale?'stale':a1.good?'gr':a1.bad?'rd':a1.k.value==null?'':'br',esc(a1.k.stale?a1.word:a1.note||a1.word),'activity')}
     ${tile('Awaiting value',String(m.pipeZero),m.pipeZero?'rd':'gr',`signed deals at $0`,'pipeline')}
+    ${BT?tile('Buyer tracker',btTileVal(),btTileCls(),btTileWhy(),'buyers'):''}
   </div>
   ${deckStrips(R)}
   ${sick?'':deckHealth(R)}
@@ -1308,12 +1322,128 @@ VIEWS.lm=function(){
   return {html:html,mount(){lmChartMount('lmchart',M2,lens,metric,{mk:mk,css:css});}};
 };
 
+/* Buyer tracker — approver payload only. Schema: docs/buyer-tracker.md. The view prints the schema fields and nothing else. */
+const BT_STATUSES=['New lead','Waiting on vetting','Needs send - waiting on owner OK','Sent','Replied - needs our reply','Replied - handled','Offer received','On hold/Avoid','Owner handling'];
+const BT_VETTING=['Not started','Waiting','Cleared','Caution','Hold'];
+function btTileVal(){if(!BT||BT.error||!BT.data)return '—';return String((BT.data.buyers||[]).length)}
+function btTileCls(){if(!BT||BT.error)return 'rd';return (BT.data.buyers||[]).some(b=>b&&b.status==='Replied - needs our reply')?'rd':'br'}
+function btTileWhy(){
+  if(!BT)return '';
+  if(BT.error)return esc(BT.error);
+  const buyers=BT.data.buyers||[],need=buyers.filter(b=>b&&b.status==='Replied - needs our reply').length;
+  return buyers.length+' buyers · '+(BT.data.properties||[]).length+' properties'+(need?' · '+need+' '+(need===1?'needs':'need')+' a reply':'');
+}
+function btProps(data){return (data&&data.properties)||[]}
+function btProp(data,id){
+  const key=String(id==null?'':id).trim();
+  const hit=btProps(data).find(p=>p&&(String(p.id)===key||String(p.address)===key));
+  return hit||{id:key,address:key||'Unknown property',offerDeadline:''};
+}
+function btWhen(v){const d=D(v);if(!d)return '';return MONTHS[d.getUTCMonth()]+' '+d.getUTCDate()+', '+d.getUTCFullYear()}
+function btDaysLeft(v){
+  const d=D(v);if(!d)return null;
+  const now=new Date();
+  const a=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate());
+  const b=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());
+  return Math.round((b-a)/86400000);
+}
+function btDaysLabel(v){
+  const n=btDaysLeft(v);if(n==null)return '';
+  if(n===0)return 'deadline today';
+  if(n>0)return n+' day'+(n===1?'':'s')+' left';
+  const p=Math.abs(n);return p+' day'+(p===1?'':'s')+' past';
+}
+function btPill(vet){
+  const v=String(vet||'');
+  const cls=v==='Cleared'?'g':(v==='Hold'?'r':(v==='Caution'||v==='Waiting'?'a':'c'));
+  return `<span class="pill ${cls}">${esc(v||'—')}</span>`;
+}
+function btCountMap(buyers,key){
+  const c={};
+  (buyers||[]).forEach(b=>{const s=b&&b[key]?String(b[key]):'(blank)';c[s]=(c[s]||0)+1});
+  return c;
+}
+function btCountHtml(title,map,order){
+  const keys=order.filter(k=>map[k]).concat(Object.keys(map).filter(k=>order.indexOf(k)<0));
+  if(!keys.length)return '';
+  return `<div class="sec-h" style="margin-top:16px"><h2>${esc(title)}</h2></div><div class="bt-counts">${keys.map(k=>`<div class="bt-count"><b>${map[k]}</b><span>${esc(k)}</span></div>`).join('')}</div>`;
+}
+function btMatch(b){
+  if(!b)return false;
+  const q=String(btFilter.q||'').trim().toLowerCase();
+  const prop=btFilter.property||'all',st=btFilter.status||'all',vet=btFilter.vetting||'all';
+  const p=btProp(BT.data,b.property);
+  if(prop!=='all'&&String(b.property)!==prop&&p.id!==prop&&p.address!==prop)return false;
+  if(st!=='all'&&b.status!==st)return false;
+  if(vet!=='all'&&b.vetting!==vet)return false;
+  if(q){
+    const hay=[b.name,b.company,b.last_action,b.next_step,p.address].map(x=>String(x||'').toLowerCase()).join(' ');
+    if(hay.indexOf(q)<0)return false;
+  }
+  return true;
+}
+function btSet(key,val){btFilter[key]=val;if(route.v==='buyers'&&!route.c)paint()}
+function btOpt(val,label,cur){return `<option value="${esc(val)}"${cur===val?' selected':''}>${esc(label)}</option>`}
+function btDeadlines(data){
+  const props=btProps(data);
+  if(!props.length)return '';
+  return `<div class="card">${props.map(p=>{
+    const n=(data.buyers||[]).filter(b=>b&&(String(b.property)===String(p.id)||String(b.property)===String(p.address))).length;
+    const when=btWhen(p.offerDeadline),left=btDaysLabel(p.offerDeadline);
+    return `<div class="bt-dead"><div><b>${esc(p.address||p.id||'Property')}</b><div class="bt-meta">${n} buyer${n===1?'':'s'}</div></div><div class="mono" style="text-align:right">${when?esc(when):'No deadline'}${left?`<br>${esc(left)}`:''}</div></div>`;
+  }).join('')}</div>`;
+}
+function btList(){
+  const data=BT.data,buyers=data.buyers||[];
+  const props=btProps(data);
+  const statuses=BT_STATUSES.concat(buyers.map(b=>b&&b.status).filter(s=>s&&BT_STATUSES.indexOf(s)<0));
+  const vettings=BT_VETTING.concat(buyers.map(b=>b&&b.vetting).filter(s=>s&&BT_VETTING.indexOf(s)<0));
+  const uniq=(a)=>{const o=[];a.forEach(x=>{if(o.indexOf(x)<0)o.push(x)});return o};
+  let h=`<p class="eyebrow">Dispositions</p><h1>Buyer tracker</h1><p class="lede">Names and status only. Tap a buyer for history.</p>`;
+  h+=btDeadlines(data);
+  h+=btCountHtml('By status',btCountMap(buyers,'status'),BT_STATUSES);
+  h+=btCountHtml('By vetting',btCountMap(buyers,'vetting'),BT_VETTING);
+  if(!buyers.length)return h+'<p class="lede" style="margin-top:16px">No buyers in the tracker yet.</p>';
+  h+=`<div class="tfilter"><input id="bt-q" class="lm-in" placeholder="filter name or company" aria-label="Filter buyers" value="${esc(btFilter.q)}" oninput="btSet('q',this.value)">`;
+  h+=`<select id="bt-prop" class="lm-sel" aria-label="Property" onchange="btSet('property',this.value)">${btOpt('all','All properties',btFilter.property)}${props.map(p=>btOpt(String(p.id),p.address||p.id,btFilter.property)).join('')}</select>`;
+  h+=`<select id="bt-st" class="lm-sel" aria-label="Status" onchange="btSet('status',this.value)">${btOpt('all','All statuses',btFilter.status)}${uniq(statuses).map(s=>btOpt(s,s,btFilter.status)).join('')}</select>`;
+  h+=`<select id="bt-vet" class="lm-sel" aria-label="Vetting" onchange="btSet('vetting',this.value)">${btOpt('all','All vetting',btFilter.vetting)}${uniq(vettings).map(s=>btOpt(s,s,btFilter.vetting)).join('')}</select></div>`;
+  const cards=[];
+  buyers.forEach((b,i)=>{
+    if(!btMatch(b))return;
+    const p=btProp(data,b.property);
+    cards.push(`<button type="button" class="card bt-row" onclick="go('buyers','${i}')"><b>${esc(b.name||'Unnamed')}</b>${b.company?` · ${esc(b.company)}`:''}<div class="bt-meta">${esc(p.address||'')}</div><div style="margin-top:6px">${btPill(b.status)} ${btPill(b.vetting)}</div><div class="bt-meta">Last: ${esc(b.last_action||'—')}</div><div class="bt-meta">Next: ${esc(b.next_step||'—')}</div></button>`);
+  });
+  h+=cards.length?cards.join(''):'<p class="lede" style="margin-top:16px">No buyers match these filters.</p>';
+  return h;
+}
+function btDetail(i){
+  const b=(BT.data.buyers||[])[i];
+  if(!b)return `<p class="eyebrow">Buyer tracker</p><h1>Buyer</h1><p class="lede">That buyer is not in the current tracker.</p>`;
+  const p=btProp(BT.data,b.property);
+  const hist=Array.isArray(b.history)?b.history:[];
+  const rows=hist.length?hist.map(ev=>`<div class="ins"><span class="ic">·</span><div><b>${esc(ev&&ev.type||'note')}</b> · <span class="mono">${esc(ev&&ev.date||'')}</span><div>${esc(ev&&ev.text||'')}</div></div></div>`).join(''):'<p class="lede">No history yet.</p>';
+  return `<p class="eyebrow">Buyer tracker</p><h1>${esc(b.name||'Unnamed')}</h1><p class="lede">${esc(b.company||'No company')} · ${esc(p.address||'')}</p>
+    <div class="head-metric"><span class="hm-side">${btPill(b.status)} ${btPill(b.vetting)}</span></div>
+    <div class="card" style="margin-top:12px"><div class="bt-meta">Last</div><div>${esc(b.last_action||'—')}</div><div class="bt-meta" style="margin-top:8px">Next</div><div>${esc(b.next_step||'—')}</div><div class="bt-meta" style="margin-top:8px">Offer deadline</div><div>${esc(btWhen(p.offerDeadline)||'—')}${btDaysLabel(p.offerDeadline)?` · ${esc(btDaysLabel(p.offerDeadline))}`:''}</div></div>
+    <section><div class="sec-h"><h2>History</h2></div><div class="card">${rows}</div></section>`;
+}
+VIEWS.buyers=function(){
+  if(!BT)return {html:'<p class="eyebrow">Buyer tracker</p><h1>Buyer tracker</h1><p class="lede">Buyer tracker isn\'t on this login.</p>',mount(){}};
+  if(BT.error||!BT.data){
+    const msg=BT.error||'Buyer tracker could not be read.';
+    return {html:`<p class="eyebrow">Buyer tracker</p><h1>Buyer tracker</h1><div class="card"><p class="lede">${esc(msg)} The rest of the deck is live.</p></div>`,mount(){}};
+  }
+  if(route.c!=='')return {html:btDetail(Number(route.c)),mount(){}};
+  return {html:btList(),mount(){}};
+};
+
 function mk(id,conf){if(charts[id])charts[id].destroy();const el=$(id);if(el)charts[id]=new Chart(el,conf)}
 function paint(){
   if(!M)return;
   /* the 60 s refresh repaints by innerHTML — on the tasks view that would wipe a decision note or
      task being typed, so hold the repaint while a form field inside the view has focus. */
-  try{const ae=document.activeElement;if(route.v==='tasks'&&ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&$('view').contains(ae))return;}catch(e){}
+  try{const ae=document.activeElement;if((route.v==='tasks'||route.v==='buyers')&&ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&$('view').contains(ae))return;}catch(e){}
   Object.values(charts).forEach(c=>c.destroy());charts={};
   Chart.defaults.color=css('--txt2');Chart.defaults.borderColor='rgba(122,176,230,.10)';
   Chart.defaults.font.family="'IBM Plex Mono',monospace";Chart.defaults.font.size=10;
@@ -1339,7 +1469,7 @@ $('connect').onclick=()=>{cfg.url=$('inUrl').value.trim();cfg.tok=$('inTok').val
   if(!cfg.url||!cfg.tok)return;saveCfg();history.replaceState(null,'',buildHash());load();
   clearInterval(timer);timer=setInterval(load,REFRESH_MS)};
 $('refresh').onclick=load;
-$('back').onclick=()=>go(route.v==='channel'?'channels':'home');
+$('back').onclick=()=>{if(route.v==='buyers'&&route.c){go('buyers');return;}go(route.v==='channel'?'channels':'home');};
 document.querySelectorAll('.nv button').forEach(b=>b.onclick=()=>go(b.dataset.v));
 readHash();
 if(cfg.url&&cfg.tok){load();timer=setInterval(load,REFRESH_MS)}else{$('setup').hidden=false;setDot('err','not connected')}

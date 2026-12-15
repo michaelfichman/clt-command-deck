@@ -47,6 +47,11 @@
  *     `Review` with the header rows from apps-script/TASKS.md (row 1).
  *     Missing tab -> GET ships tabs.Tasks = null; POST answers
  *     'Tasks tab missing' / 'Review tab missing'. Never a throw.
+ *  6. Buyer tracker (docs/buyer-tracker.md): Script property BUYER_TRACKER_PAT
+ *     holds a read-only GitHub PAT. It is not in this file and a paste does
+ *     not clear Script Properties. A GET with Michael's token carries
+ *     buyerTracker, or buyerTrackerError when the PAT or file cannot be read,
+ *     and the rest of the payload still returns ok. Ed's token omits both keys.
  * ============================================================================
  *
  * CLT Buyers — Command Deck data endpoint.
@@ -155,6 +160,14 @@ function doGet(e) {
     out = { ok: true, role: 'owner', person: who.person, approver: who.approver,
       fetchedAt: new Date().toISOString(), tasksAsOf: new Date().toISOString(),
       syncStatus: syncStatus_(ss), tabs: tabs };
+    // Approver only. Ed's token, and every LM token on the other endpoint, never
+    // receive these keys. A missing PAT or an unreadable file does not fail the GET.
+    if (who.approver) {
+      var bt = { data: null, error: 'Buyer tracker could not be read.' };
+      try { bt = buyerTrackerRead_(); } catch (btErr) { bt = { data: null, error: 'Buyer tracker could not be read.' }; }
+      out.buyerTracker = bt.data;
+      out.buyerTrackerError = bt.error || '';
+    }
   } catch (err) {
     out = { ok: false, error: String(err) };
   }
@@ -211,6 +224,123 @@ function json_(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* Buyer tracker. Read-only fetch of the private repo file. The PAT is Script
+   Properties key BUYER_TRACKER_PAT (never committed). Phone and email fields are
+   dropped, and phone-number and email patterns are removed from every remaining
+   string, including history notes. See docs/buyer-tracker.md. */
+var BUYER_TRACKER_URL = 'https://api.github.com/repos/michaelfichman/clt-buyer-tracker/contents/buyer_tracker.json';
+var BUYER_TRACKER_PAT_KEY = 'BUYER_TRACKER_PAT';
+var BUYER_CONTACT_KEYS = {
+  phone: 1, phones: 1, phonenumber: 1, mobile: 1, cell: 1, cellphone: 1,
+  tel: 1, telephone: 1, email: 1, emails: 1, emailaddress: 1
+};
+
+function buyerKeyContact_(k) {
+  var n = String(k == null ? '' : k).toLowerCase().replace(/[^a-z]/g, '');
+  return BUYER_CONTACT_KEYS[n] === 1;
+}
+function buyerRedactText_(s) {
+  var email = new RegExp('[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}', 'g');
+  var phone = new RegExp('(?:\\+?1[\\s.\\-]*)?(?:\\(?\\d{3}\\)?[\\s.\\-]*)\\d{3}[\\s.\\-]+\\d{4}\\b|\\b1?\\d{10}\\b|\\b\\d{3}[\\s.\\-]\\d{4}\\b', 'g');
+  return String(s).replace(email, '[redacted]').replace(phone, '[redacted]');
+}
+function buyerRedact_(v) {
+  if (v == null) return v;
+  var kind = Object.prototype.toString.call(v);
+  if (kind === '[object String]') return buyerRedactText_(v);
+  if (kind === '[object Number]' || kind === '[object Boolean]') return v;
+  if (kind === '[object Array]') {
+    var a = [], i;
+    for (i = 0; i < v.length; i++) a.push(buyerRedact_(v[i]));
+    return a;
+  }
+  if (kind === '[object Object]') {
+    var o = {}, k;
+    for (k in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, k) || buyerKeyContact_(k)) continue;
+      o[k] = buyerRedact_(v[k]);
+    }
+    return o;
+  }
+  return v;
+}
+function buyerUtf8_(bytes) {
+  var out = '', j = 0, c, u;
+  while (j < bytes.length) {
+    c = bytes[j++];
+    if (c < 128) out += String.fromCharCode(c);
+    else if (c < 224) out += String.fromCharCode(((c & 31) << 6) | (bytes[j++] & 63));
+    else if (c < 240) out += String.fromCharCode(((c & 15) << 12) | ((bytes[j++] & 63) << 6) | (bytes[j++] & 63));
+    else {
+      u = ((c & 7) << 18) | ((bytes[j++] & 63) << 12) | ((bytes[j++] & 63) << 6) | (bytes[j++] & 63);
+      u -= 65536;
+      out += String.fromCharCode(0xD800 + (u >> 10), 0xDC00 + (u & 1023));
+    }
+  }
+  return out;
+}
+function buyerB64_(input) {
+  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var str = String(input).replace(/\s/g, '');
+  var bytes = [], i, e1, e2, e3, e4, n;
+  for (i = 0; i < str.length; i += 4) {
+    e1 = chars.indexOf(str.charAt(i));
+    e2 = chars.indexOf(str.charAt(i + 1));
+    e3 = chars.indexOf(str.charAt(i + 2));
+    e4 = chars.indexOf(str.charAt(i + 3));
+    if (e1 < 0 || e2 < 0) break;
+    n = (e1 << 18) | (e2 << 12) | ((e3 < 0 ? 0 : e3) << 6) | (e4 < 0 ? 0 : e4);
+    bytes.push((n >> 16) & 255);
+    if (e3 >= 0 && str.charAt(i + 2) !== '=') bytes.push((n >> 8) & 255);
+    if (e4 >= 0 && str.charAt(i + 3) !== '=') bytes.push(n & 255);
+  }
+  return buyerUtf8_(bytes);
+}
+function buyerTrackerParse_(text) {
+  var parsed;
+  try { parsed = JSON.parse(text); } catch (e1) { return null; }
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (parsed.encoding === 'base64' && typeof parsed.content === 'string' && !parsed.buyers && !parsed.properties) {
+    try { parsed = JSON.parse(buyerB64_(parsed.content)); } catch (e2) { return null; }
+  }
+  if (!parsed || typeof parsed !== 'object' || Object.prototype.toString.call(parsed) === '[object Array]') return null;
+  return parsed;
+}
+function buyerTrackerPat_() {
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getScriptProperties) return '';
+    var p = PropertiesService.getScriptProperties().getProperty(BUYER_TRACKER_PAT_KEY);
+    return p ? String(p).replace(/^\s+|\s+$/g, '') : '';
+  } catch (e) { return ''; }
+}
+/* Never throws. data is null and error is a short message when the file cannot be read. */
+function buyerTrackerRead_() {
+  try {
+    var pat = buyerTrackerPat_();
+    if (!pat) return { data: null, error: 'Buyer tracker is not connected yet.' };
+    if (typeof UrlFetchApp === 'undefined' || !UrlFetchApp.fetch) return { data: null, error: 'Buyer tracker could not be read.' };
+    var res = UrlFetchApp.fetch(BUYER_TRACKER_URL, {
+      muteHttpExceptions: true,
+      headers: {
+        Authorization: 'Bearer ' + pat,
+        Accept: 'application/vnd.github.raw',
+        'User-Agent': 'clt-command-deck',
+        'X-GitHub-Api-Version': '2022-11-28'
+      }
+    });
+    var code = res.getResponseCode();
+    if (code !== 200) return { data: null, error: 'Buyer tracker could not be read (' + code + ').' };
+    var parsed = buyerTrackerParse_(res.getContentText() || '');
+    if (!parsed) return { data: null, error: 'Buyer tracker file could not be read.' };
+    var clean = buyerRedact_(parsed);
+    var props = Object.prototype.toString.call(clean.properties) === '[object Array]' ? clean.properties : [];
+    var buyers = Object.prototype.toString.call(clean.buyers) === '[object Array]' ? clean.buyers : [];
+    return { data: { properties: props, buyers: buyers }, error: '' };
+  } catch (err) {
+    return { data: null, error: 'Buyer tracker could not be read.' };
+  }
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
