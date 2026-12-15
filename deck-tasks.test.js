@@ -54,7 +54,7 @@ const ct = name => 'tcol-h"><span>' + name + '</span>';   // a column title (a p
   console.log('NAV + VERSIONS');
   ok('nav has ✓ TASKS', src.indexOf('<button data-v="tasks"><span class="g">✓</span>TASKS</button>') > -1);
   const swSrc = fs.readFileSync(__dirname + '/sw.js', 'utf8');
-  ok('index.html loads lm-view.js/css at ?v=50, sw.js cache clt-deck-v50 and V=50', (src.match(/\?v=50/g) || []).length === 4 && src.indexOf('v=49') === -1 && swSrc.indexOf("'clt-deck-v50'") > -1 && swSrc.indexOf("const V = '50'") > -1);
+  ok('index.html loads lm-view.js/css at ?v=51, sw.js cache clt-deck-v51 and V=51', (src.match(/\?v=51/g) || []).length === 4 && src.indexOf('v=50') === -1 && swSrc.indexOf("'clt-deck-v51'") > -1 && swSrc.indexOf("const V = '51'") > -1);
   ok('load() keeps role/person/approver from the payload', src.indexOf("META={role:j.role||'',person:j.person||'',approver:j.approver===true}") > -1);
 
   console.log('APPROVER (Michael)');

@@ -1,0 +1,159 @@
+{
+  "properties": [
+    {
+      "id": "timber-ridge",
+      "address": "108 Timber Ridge Dr, Raeford",
+      "offerDeadline": "2026-12-31"
+    },
+    {
+      "id": "morningside",
+      "address": "428 Morningside Dr, Fayetteville",
+      "offerDeadline": "2026-12-20"
+    }
+  ],
+  "buyers": [
+    {
+      "name": "Alex Rivera",
+      "company": "Northline Capital",
+      "property": "timber-ridge",
+      "status": "New lead",
+      "vetting": "Not started",
+      "last_action": "Asked what the assignment fee looks like",
+      "next_step": "Wait for owner OK, then send the packet",
+      "history": [
+        {
+          "date": "2026-12-10",
+          "type": "note",
+          "text": "Introduced by the assistant. Wants the rehab scope before offering."
+        },
+        {
+          "date": "2026-12-11",
+          "type": "message",
+          "text": "Asked for the packet on 108 Timber Ridge Dr. Deadline stays 2026-12-31."
+        }
+      ]
+    },
+    {
+      "name": "Blake Nguyen",
+      "company": "Harbor Street Homes",
+      "property": "timber-ridge",
+      "status": "Waiting on vetting",
+      "vetting": "Waiting",
+      "last_action": "Proof of funds requested",
+      "next_step": "Check back when vetting clears",
+      "history": [
+        {
+          "date": "2026-12-12",
+          "type": "status",
+          "text": "Moved to waiting on vetting."
+        }
+      ]
+    },
+    {
+      "name": "Casey Okonkwo",
+      "company": "Okonkwo Investments",
+      "property": "morningside",
+      "status": "Offer received",
+      "vetting": "Cleared",
+      "last_action": "Sent a written offer",
+      "next_step": "Owner reviews the offer",
+      "history": [
+        {
+          "date": "2026-12-14",
+          "type": "message",
+          "text": "Offer is in. No number was written down."
+        }
+      ]
+    },
+    {
+      "name": "Dana Shah",
+      "company": "Shah Holdings",
+      "property": "morningside",
+      "status": "On hold/Avoid",
+      "vetting": "Hold",
+      "last_action": "Owner said hold",
+      "next_step": "Do not send anything else",
+      "history": []
+    },
+    {
+      "name": "Ellis Cho",
+      "company": "Pine Belt Buyers",
+      "property": "timber-ridge",
+      "status": "Needs send - waiting on owner OK",
+      "vetting": "Caution",
+      "last_action": "Packet is drafted",
+      "next_step": "Send only after owner OK",
+      "history": [
+        {
+          "date": "2026-12-13",
+          "type": "note",
+          "text": "Caution: prior deal fell through on terms, not on identity."
+        }
+      ]
+    },
+    {
+      "name": "Fran Adler",
+      "company": "Adler Group",
+      "property": "morningside",
+      "status": "Sent",
+      "vetting": "Cleared",
+      "last_action": "Packet went out",
+      "next_step": "Wait for a reply",
+      "history": [
+        {
+          "date": "2026-12-09",
+          "type": "status",
+          "text": "Marked sent."
+        }
+      ]
+    },
+    {
+      "name": "Grey Patel",
+      "company": "Patel Wholesale",
+      "property": "timber-ridge",
+      "status": "Replied - needs our reply",
+      "vetting": "Waiting",
+      "last_action": "Asked two questions about the roof",
+      "next_step": "Answer the roof questions",
+      "history": [
+        {
+          "date": "2026-12-15",
+          "type": "message",
+          "text": "Reply is waiting on us."
+        }
+      ]
+    },
+    {
+      "name": "Hayden Brooks",
+      "company": "Brooks Capital",
+      "property": "morningside",
+      "status": "Replied - handled",
+      "vetting": "Cleared",
+      "last_action": "Questions answered",
+      "next_step": "Wait to see if they offer",
+      "history": [
+        {
+          "date": "2026-12-08",
+          "type": "message",
+          "text": "We answered. Nothing else owed."
+        }
+      ]
+    },
+    {
+      "name": "Indigo Marsh",
+      "company": "Marsh Properties",
+      "property": "timber-ridge",
+      "status": "Owner handling",
+      "vetting": "Not started",
+      "last_action": "Owner took the conversation",
+      "next_step": "Stay out of it unless the owner asks",
+      "history": [
+        {
+          "date": "2026-12-07",
+          "type": "note",
+          "text": "Owner is handling this one directly."
+        }
+      ]
+    }
+  ]
+}
